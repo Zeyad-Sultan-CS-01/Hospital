@@ -1,0 +1,102 @@
+/**
+ * Domain models for the hospital appointment system.
+ *
+ * This project uses plain JavaScript, so models are documented with JSDoc
+ * typedefs. Editors/IDEs surface these as real types without a TypeScript build.
+ */
+
+export * from './enums.js';
+
+/**
+ * @typedef {Object} Specialty
+ * @property {string} id
+ * @property {string} name         العرض بالعربية
+ * @property {string} description
+ * @property {number} doctorCount
+ */
+
+/**
+ * @typedef {Object} Doctor
+ * @property {string} id
+ * @property {string} name
+ * @property {string} specialtyId
+ * @property {string} title        الدرجة العلمية (مثال: أخصائي قلب)
+ * @property {number} rating       من 0 إلى 5
+ * @property {number} experienceYears
+ * @property {number} consultationFee  رسوم الكشف
+ * @property {string} photoUrl
+ * @property {string} bio
+ */
+
+/**
+ * @typedef {Object} TimeSlot
+ * @property {string} id
+ * @property {string} doctorId
+ * @property {string} date         بصيغة ISO (YYYY-MM-DD)
+ * @property {string} startTime    بصيغة HH:mm
+ * @property {string} endTime      بصيغة HH:mm
+ * @property {boolean} available
+ */
+
+/**
+ * @typedef {Object} Patient
+ * @property {string} id
+ * @property {string} name
+ * @property {string} phone
+ * @property {number} age
+ * @property {string} [bloodType]
+ * @property {string} [notes]
+ */
+
+/**
+ * @typedef {Object} Appointment
+ * @property {string} id
+ * @property {string} bookingNumber  رقم الحجز
+ * @property {string} patientId
+ * @property {string} patientName
+ * @property {string} [patientPhone]
+ * @property {string} doctorId
+ * @property {string} doctorName
+ * @property {string} specialtyId
+ * @property {string} date           بصيغة ISO (YYYY-MM-DD)
+ * @property {string} time           بصيغة HH:mm
+ * @property {string} [notes]
+ * @property {'pending'|'completed'|'cancelled'} status
+ * @property {string} createdAt
+ */
+
+/**
+ * @typedef {Object} AuthUser
+ * @property {string} id
+ * @property {string} name
+ * @property {'patient'|'reception'|'doctor'} role
+ * @property {string} [token]
+ */
+
+/**
+ * @typedef {Object} AuthSession
+ * @property {AuthUser} user
+ * @property {number} expiresAt  Unix timestamp (ms)
+ */
+
+/**
+ * @typedef {Object} Credentials
+ * @property {'patient'|'reception'|'doctor'} role
+ * @property {string} username
+ * @property {string} password
+ */
+
+/**
+ * @typedef {Object} AppointmentInput
+ * @property {string} patientId
+ * @property {string} patientName
+ * @property {string} [patientPhone]
+ * @property {string} doctorId
+ * @property {string} doctorName
+ * @property {string} specialtyId
+ * @property {string} date
+ * @property {string} time
+ * @property {string} [notes]
+ */
+
+export {};
