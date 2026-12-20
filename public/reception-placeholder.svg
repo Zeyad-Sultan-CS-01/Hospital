@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" role="img" aria-label="Reception profile placeholder">
+  <rect width="160" height="160" rx="80" fill="#e6f4f2"/>
+  <circle cx="80" cy="59" r="27" fill="#b9dcd7"/>
+  <path d="M31 145c4-30 22-47 49-47s45 17 49 47" fill="#0d9488"/>
+  <path d="M60 104h40l-7 41H67z" fill="#fff"/>
+  <path d="M80 108v12m-6-6h12" stroke="#0d9488" stroke-width="3" stroke-linecap="round"/>
+</svg>

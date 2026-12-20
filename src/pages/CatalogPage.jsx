@@ -1,15 +1,17 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { catalogApi } from '../services/mockApi.js';
 import { useAsync } from '../hooks/useAsync.js';
 import { useDebouncedValue } from '../hooks/useDebouncedValue.js';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
-import PageHeader from '../components/ui/PageHeader.jsx';
+import ShifaaLogoMark from '../components/ui/ShifaaLogoMark.jsx';
 import SectionHeader from '../components/ui/SectionHeader.jsx';
 import SearchInput from '../components/ui/SearchInput.jsx';
 import Button from '../components/ui/Button.jsx';
 import AsyncState from '../components/ui/AsyncState.jsx';
 import SpecialtyCard from '../components/catalog/SpecialtyCard.jsx';
 import DoctorCard from '../components/catalog/DoctorCard.jsx';
+import Icon from '../components/ui/Icon.jsx';
 
 const DOCTOR_SORT_OPTIONS = [
   { value: 'default', label: 'الترتيب الافتراضي' },
@@ -35,7 +37,7 @@ function sortDoctors(doctors, sort) {
 
 /** Specialties & doctors catalog: instant search, filters and section cards. */
 export default function CatalogPage() {
-  useDocumentTitle('التخصصات والأطباء');
+  useDocumentTitle('شفاء | حجز المواعيد والتخصصات الطبية');
   const [search, setSearch] = useState('');
   const [specialtyId, setSpecialtyId] = useState('');
   const [sort, setSort] = useState('default');
@@ -74,12 +76,61 @@ export default function CatalogPage() {
 
   return (
     <div className="page">
-      <PageHeader
-        title="التخصصات والأطباء"
-        description="ابحث عن التخصص أو الطبيب المناسب ثم احجز موعدك مباشرة."
-      />
+      <section className="catalog-hero" aria-labelledby="catalog-hero-heading">
+        <div className="catalog-hero__copy">
+          <span className="catalog-hero__eyebrow">
+            <Icon name="sparkles" size={16} /> رعاية صحية، بتجربة أوضح
+          </span>
+          <h1 id="catalog-hero-heading">موعدك الطبي يبدأ بخطوة بسيطة.</h1>
+          <p>استكشف التخصصات والأطباء، واختر الموعد الذي يناسبك من خلال تجربة حجز سهلة ومنظمة.</p>
+          <div className="catalog-hero__actions">
+            <a className="btn btn--primary" href="#doctors">
+              <Icon name="calendar" size={17} /> ابحث عن طبيب
+            </a>
+            <a className="btn btn--secondary" href="#specialties">
+              تصفح التخصصات <Icon name="arrowLeft" size={17} />
+            </a>
+          </div>
+          <div className="catalog-hero__trust">
+            <span>
+              <Icon name="checkCircle" size={17} /> اختر الطبيب والتخصص
+            </span>
+            <span>
+              <Icon name="checkCircle" size={17} /> اعرض الأوقات المتاحة
+            </span>
+            <span>
+              <Icon name="checkCircle" size={17} /> أكّد الموعد من حساب المريض
+            </span>
+          </div>
+        </div>
+        <div className="catalog-hero__visual">
+          <img
+            src="https://images.unsplash.com/photo-1666886573419-aaaca27447de?auto=format&fit=crop&w=1280&q=85"
+            alt="طبيب يتحدث مع مريض خلال موعد طبي"
+            fetchPriority="high"
+            onError={(event) => {
+              event.currentTarget.hidden = true;
+            }}
+          />
+          <div className="catalog-hero__photo-caption">
+            <span className="catalog-hero__caption-icon">
+              <Icon name="heart" size={18} />
+            </span>
+            <span>
+              <strong>تجربة رعاية مترابطة</strong>
+              <small>من البحث عن تخصص إلى إدارة موعدك</small>
+            </span>
+          </div>
+          <span className="catalog-hero__visual-orb" aria-hidden="true" />
+        </div>
+      </section>
 
-      <div className="card">
+      <div className="catalog-demo-note" role="note">
+        <Icon name="info" size={17} />
+        <span>شفاء هنا نسخة تجريبية ببيانات توضيحية. لا تُدخل معلومات طبية أو شخصية حقيقية.</span>
+      </div>
+
+      <div className="card catalog-search-card">
         <SearchInput
           id="catalog-search"
           label="بحث فوري"
@@ -90,6 +141,7 @@ export default function CatalogPage() {
       </div>
 
       <section aria-labelledby="specialties-heading">
+        <span id="specialties" className="catalog-anchor" aria-hidden="true" />
         <SectionHeader
           id="specialties-heading"
           title="الأقسام والتخصصات"
@@ -118,6 +170,7 @@ export default function CatalogPage() {
       </section>
 
       <section aria-labelledby="doctors-heading">
+        <span id="doctors" className="catalog-anchor" aria-hidden="true" />
         <SectionHeader
           id="doctors-heading"
           title="الأطباء"
@@ -176,6 +229,79 @@ export default function CatalogPage() {
           </div>
         </AsyncState>
       </section>
+
+      <section className="catalog-services" aria-labelledby="catalog-services-heading">
+        <div className="catalog-section-intro">
+          <span className="catalog-hero__eyebrow">تجربة واضحة من البداية</span>
+          <h2 id="catalog-services-heading">كل ما تحتاجه لإدارة موعدك</h2>
+          <p>أدوات بسيطة تساعدك على الوصول إلى الخدمة المناسبة ومتابعة تفاصيل الحجز.</p>
+        </div>
+        <div className="catalog-service-grid">
+          <article className="catalog-service-card">
+            <span>
+              <Icon name="search" size={21} />
+            </span>
+            <h3>اكتشف التخصصات</h3>
+            <p>تعرّف على الأقسام المتاحة واختر الطبيب وفق احتياجك.</p>
+          </article>
+          <article className="catalog-service-card">
+            <span>
+              <Icon name="calendar" size={21} />
+            </span>
+            <h3>احجز بوضوح</h3>
+            <p>راجع الأيام والأوقات المتاحة قبل تأكيد الموعد.</p>
+          </article>
+          <article className="catalog-service-card">
+            <span>
+              <Icon name="file" size={21} />
+            </span>
+            <h3>تابع مواعيدك</h3>
+            <p>من حساب المريض يمكنك الاطلاع على الحجوزات وإدارتها.</p>
+          </article>
+        </div>
+      </section>
+
+      <section className="catalog-steps" aria-labelledby="catalog-steps-heading">
+        <div>
+          <span className="catalog-hero__eyebrow">ثلاث خطوات سهلة</span>
+          <h2 id="catalog-steps-heading">من البحث إلى تأكيد الموعد</h2>
+          <p>ابدأ باختيار التخصص، ثم راجع ملف الطبيب ومواعيده المتاحة.</p>
+        </div>
+        <ol>
+          <li>
+            <span>١</span>
+            <div>
+              <strong>اختر التخصص</strong>
+              <small>استعرض الأقسام الطبية المتاحة.</small>
+            </div>
+          </li>
+          <li>
+            <span>٢</span>
+            <div>
+              <strong>راجع الأطباء</strong>
+              <small>اطّلع على الملفات والتفاصيل المتوفرة.</small>
+            </div>
+          </li>
+          <li>
+            <span>٣</span>
+            <div>
+              <strong>حدّد موعدك</strong>
+              <small>سجّل الدخول بحساب المريض لإتمام الحجز.</small>
+            </div>
+          </li>
+        </ol>
+      </section>
+
+      <footer className="catalog-footer">
+        <Link className="catalog-footer__brand" to="/">
+          <ShifaaLogoMark className="catalog-footer__brand-mark" />
+          شفاء <span>Shifaa</span>
+        </Link>
+        <p>منصة تجريبية لإدارة المواعيد الطبية — بيانات الأطباء والصور للعرض فقط.</p>
+        <a href="https://unsplash.com/license" target="_blank" rel="noreferrer">
+          مصدر الصور التوضيحية: Unsplash
+        </a>
+      </footer>
     </div>
   );
 }

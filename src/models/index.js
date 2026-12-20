@@ -19,6 +19,7 @@ export * from './enums.js';
  * @typedef {Object} Doctor
  * @property {string} id
  * @property {string} name
+ * @property {'male'|'female'} gender
  * @property {string} specialtyId
  * @property {string} title        الدرجة العلمية (مثال: أخصائي قلب)
  * @property {number} rating       من 0 إلى 5
@@ -71,6 +72,7 @@ export * from './enums.js';
  * @property {string} name
  * @property {'patient'|'reception'|'doctor'} role
  * @property {string} [token]
+ * @property {string} [photoUrl] Optional user-provided profile portrait URL.
  */
 
 /**

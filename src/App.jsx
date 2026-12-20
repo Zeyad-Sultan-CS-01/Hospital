@@ -11,6 +11,7 @@ const SpecialtyPage = lazy(() => import('./pages/SpecialtyPage.jsx'));
 const DoctorPage = lazy(() => import('./pages/DoctorPage.jsx'));
 const BookingPage = lazy(() => import('./pages/BookingPage.jsx'));
 const LoginPage = lazy(() => import('./pages/LoginPage.jsx'));
+const RegisterPage = lazy(() => import('./pages/RegisterPage.jsx'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage.jsx'));
 const MyAppointmentsPage = lazy(() => import('./pages/MyAppointmentsPage.jsx'));
 const EditAppointmentPage = lazy(() => import('./pages/EditAppointmentPage.jsx'));
@@ -33,6 +34,7 @@ export default function App() {
             {/* Public */}
             <Route index element={<CatalogPage />} />
             <Route path="login" element={<LoginPage />} />
+            <Route path="register" element={<RegisterPage />} />
             <Route path="specialties/:specialtyId" element={<SpecialtyPage />} />
             <Route path="doctors/:doctorId" element={<DoctorPage />} />
 

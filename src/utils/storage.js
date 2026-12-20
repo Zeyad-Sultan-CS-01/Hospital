@@ -28,24 +28,27 @@ export const storage = {
     try {
       return store.getItem(key);
     } catch {
-      return null;
+      return memoryStore.has(key) ? memoryStore.get(key) : null;
     }
   },
 
   /**
    * @param {string} key
    * @param {string} value
+   * @returns {boolean} Whether the value was persisted in browser localStorage.
    */
   set(key, value) {
     const store = getStore();
     if (!store) {
       memoryStore.set(key, value);
-      return;
+      return false;
     }
     try {
       store.setItem(key, value);
+      return true;
     } catch {
       memoryStore.set(key, value);
+      return false;
     }
   },
 

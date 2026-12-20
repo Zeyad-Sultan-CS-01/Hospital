@@ -1,6 +1,7 @@
 import { NavLink } from 'react-router-dom';
 import { ROLE_LABELS, roleHomePath } from '../../utils/labels.js';
-import Avatar from '../ui/Avatar.jsx';
+import ProfileAvatar from '../ui/ProfileAvatar.jsx';
+import ShifaaLogoMark from '../ui/ShifaaLogoMark.jsx';
 import Icon from '../ui/Icon.jsx';
 
 /**
@@ -22,9 +23,7 @@ export default function Sidebar({ items, user, role, open }) {
       aria-label="التنقّل الجانبي"
     >
       <NavLink className="sidebar__brand" to={roleHomePath(role)}>
-        <span className="sidebar__mark" aria-hidden="true">
-          +
-        </span>
+        <ShifaaLogoMark className="sidebar__mark" />
         <span>شفاء</span>
       </NavLink>
 
@@ -38,7 +37,7 @@ export default function Sidebar({ items, user, role, open }) {
       </nav>
 
       <div className="sidebar__footer">
-        <Avatar name={user.name} size={36} />
+        <ProfileAvatar user={user} role={role} size={36} />
         <div className="sidebar__user">
           <span className="sidebar__user-name">{user.name}</span>
           <span className="sidebar__user-role">{ROLE_LABELS[role]}</span>

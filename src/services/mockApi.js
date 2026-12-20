@@ -9,14 +9,15 @@
  * The application currently uses this mock service in every environment.
  * VITE_USE_MOCK is informational until a real service adapter is implemented.
  */
-import { APPOINTMENT_STATUS, ROLES } from '../models/enums.js';
+import { APPOINTMENT_STATUS } from '../models/enums.js';
 import { generateBookingNumber, generateId } from '../utils/id.js';
+import { loginUser } from './authService.js';
+import { DOCTOR_PROFILE_PHOTOS } from './profileImages.js';
 
 /** @typedef {import('../models/index.js').Appointment} Appointment */
 /** @typedef {import('../models/index.js').Doctor} Doctor */
 
 const LATENCY_MS = 350;
-const SESSION_TTL_MS = 8 * 60 * 60 * 1000; // 8 hours
 
 /** @param {number} [ms] */
 const delay = (ms = LATENCY_MS) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -87,117 +88,128 @@ const specialties = [
   },
 ];
 
-// photoUrl points at a local asset path; real images are added in a later phase.
-// UIs must render a fallback (e.g. initials) when the asset is missing.
+// Curated Unsplash stock photos for the fictional demo clinicians. The names and
+// clinical profiles below are mock data and do not identify the people pictured.
+// Keep Avatar's initials fallback in place if an image host is unavailable.
 const doctors = [
   {
     id: 'dr_1',
     name: 'د. أحمد الشريف',
+    gender: 'male',
     specialtyId: 'sp_cardio',
     title: 'استشاري قلب',
     rating: 4.8,
     experienceYears: 18,
     consultationFee: 300,
-    photoUrl: '',
+    photoUrl: DOCTOR_PROFILE_PHOTOS.dr_1,
     bio: 'استشاري أمراض القلب والقسطرة التداخلية.',
   },
   {
     id: 'dr_2',
     name: 'د. منى العتيبي',
+    gender: 'female',
     specialtyId: 'sp_cardio',
     title: 'أخصائية قلب',
     rating: 4.6,
     experienceYears: 11,
     consultationFee: 250,
-    photoUrl: '',
+    photoUrl: DOCTOR_PROFILE_PHOTOS.dr_2,
     bio: 'متخصصة في فحص القلب بالأشعة.',
   },
   {
     id: 'dr_3',
     name: 'د. خالد المصري',
+    gender: 'male',
     specialtyId: 'sp_ortho',
     title: 'استشاري عظام',
     rating: 4.7,
     experienceYears: 15,
     consultationFee: 280,
-    photoUrl: '',
+    photoUrl: DOCTOR_PROFILE_PHOTOS.dr_3,
     bio: 'جراحات المفاصل واستبدال الركبة.',
   },
   {
     id: 'dr_4',
     name: 'د. ليلى حسن',
+    gender: 'female',
     specialtyId: 'sp_ortho',
     title: 'أخصائية عظام',
     rating: 4.4,
     experienceYears: 9,
     consultationFee: 220,
-    photoUrl: '',
+    photoUrl: DOCTOR_PROFILE_PHOTOS.dr_4,
     bio: 'إصابات الرياضة وإعادة التأهيل.',
   },
   {
     id: 'dr_5',
     name: 'د. سامي عبد الله',
+    gender: 'male',
     specialtyId: 'sp_peds',
     title: 'استشاري أطفال',
     rating: 4.9,
     experienceYears: 20,
     consultationFee: 260,
-    photoUrl: '',
+    photoUrl: DOCTOR_PROFILE_PHOTOS.dr_5,
     bio: 'طب الأطفال وحديثي الولادة.',
   },
   {
     id: 'dr_6',
     name: 'د. هدى القحطاني',
+    gender: 'female',
     specialtyId: 'sp_internal',
     title: 'أخصائية باطنة',
     rating: 4.5,
     experienceYears: 12,
     consultationFee: 200,
-    photoUrl: '',
+    photoUrl: DOCTOR_PROFILE_PHOTOS.dr_6,
     bio: 'الأمراض الباطنية والسكري.',
   },
   {
     id: 'dr_7',
     name: 'د. يوسف النجار',
+    gender: 'male',
     specialtyId: 'sp_internal',
     title: 'استشاري باطنة',
     rating: 4.6,
     experienceYears: 17,
     consultationFee: 240,
-    photoUrl: '',
+    photoUrl: DOCTOR_PROFILE_PHOTOS.dr_7,
     bio: 'أمراض الجهاز الهضمي والكبد.',
   },
   {
     id: 'dr_8',
     name: 'د. ريم الشمري',
+    gender: 'female',
     specialtyId: 'sp_derma',
     title: 'أخصائية جلدية',
     rating: 4.3,
     experienceYears: 8,
     consultationFee: 210,
-    photoUrl: '',
+    photoUrl: DOCTOR_PROFILE_PHOTOS.dr_8,
     bio: 'أمراض الجلد والعلاج بالليزر.',
   },
   {
     id: 'dr_9',
     name: 'د. نورة الدوسري',
+    gender: 'female',
     specialtyId: 'sp_obgyn',
     title: 'استشارية نساء وتوليد',
     rating: 4.7,
     experienceYears: 14,
     consultationFee: 270,
-    photoUrl: '',
+    photoUrl: DOCTOR_PROFILE_PHOTOS.dr_9,
     bio: 'متابعة الحمل والولادة.',
   },
   {
     id: 'dr_10',
     name: 'د. عادل رمضان',
+    gender: 'male',
     specialtyId: 'sp_obgyn',
     title: 'أخصائي نساء وتوليد',
     rating: 4.2,
     experienceYears: 10,
     consultationFee: 230,
-    photoUrl: '',
+    photoUrl: DOCTOR_PROFILE_PHOTOS.dr_10,
     bio: 'علاج العقم وأطفال الأنابيب.',
   },
 ];
@@ -221,35 +233,6 @@ const patients = [
     notes: 'ارتفاع ضغط الدم.',
   },
   { id: 'pt_4', name: 'سارة محمود', phone: '0545678901', age: 41, bloodType: 'AB+', notes: '' },
-];
-
-/**
- * Demo credentials. Usernames are matched case-insensitively.
- * The patient/doctor ids intentionally reuse the domain record ids (pt_1 /
- * dr_1) so screens can filter appointments by the logged-in user's id.
- */
-const demoUsers = [
-  {
-    id: 'pt_1',
-    name: 'محمد إبراهيم',
-    role: ROLES.PATIENT,
-    username: 'patient',
-    password: 'patient123',
-  },
-  {
-    id: 'u_reception_1',
-    name: 'موظف الاستقبال',
-    role: ROLES.RECEPTION,
-    username: 'reception',
-    password: 'reception123',
-  },
-  {
-    id: 'dr_1',
-    name: 'د. أحمد الشريف',
-    role: ROLES.DOCTOR,
-    username: 'doctor',
-    password: 'doctor123',
-  },
 ];
 
 const DOCTOR_TIMES = [
@@ -357,21 +340,7 @@ export const authApi = {
    */
   async login({ role, username, password }) {
     await delay();
-    const normalized = String(username ?? '')
-      .trim()
-      .toLowerCase();
-    const user = demoUsers.find(
-      (candidate) => candidate.role === role && candidate.username.toLowerCase() === normalized,
-    );
-
-    if (!user || user.password !== password) {
-      throw fail('اسم المستخدم أو كلمة المرور غير صحيحة.');
-    }
-
-    return {
-      user: { id: user.id, name: user.name, role: user.role, token: generateId('token') },
-      expiresAt: Date.now() + SESSION_TTL_MS,
-    };
+    return loginUser({ role, username, password });
   },
 };
 

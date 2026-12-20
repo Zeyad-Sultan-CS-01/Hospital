@@ -1,14 +1,20 @@
 import { useEffect, useState } from 'react';
 
 /**
- * Avatar with an initials fallback (doctor photos are not shipped yet, so the
- * fallback is the normal case for now).
+ * Shared image avatar with an initials fallback when a remote portrait is
+ * missing or unavailable.
  *
- * The image is decorative — every caller renders the name as adjacent text — so
- * it uses an empty alt to avoid a duplicate announcement, and a load failure
- * degrades to the initials badge instead of a broken-image placeholder.
+ * The image defaults to decorative when its name is adjacent; callers can pass
+ * a meaningful alt when the image is the only visual identity cue.
  */
-export default function Avatar({ name = '', src = '', size = 48 }) {
+export default function Avatar({
+  name = '',
+  src = '',
+  size = 48,
+  className = '',
+  alt = '',
+  fallbackSrc = '',
+}) {
   const [failed, setFailed] = useState(false);
 
   // A different source deserves a fresh attempt.
@@ -26,9 +32,9 @@ export default function Avatar({ name = '', src = '', size = 48 }) {
   if (src && !failed) {
     return (
       <img
-        className="avatar"
+        className={`avatar ${className}`.trim()}
         src={src}
-        alt=""
+        alt={alt}
         width={size}
         height={size}
         loading="lazy"
@@ -38,9 +44,23 @@ export default function Avatar({ name = '', src = '', size = 48 }) {
     );
   }
 
+  if (fallbackSrc) {
+    return (
+      <img
+        className={`avatar ${className}`.trim()}
+        src={fallbackSrc}
+        alt=""
+        aria-hidden="true"
+        width={size}
+        height={size}
+        decoding="async"
+      />
+    );
+  }
+
   return (
     <span
-      className="avatar avatar--fallback"
+      className={`avatar avatar--fallback ${className}`.trim()}
       style={{ width: size, height: size }}
       aria-hidden="true"
     >

@@ -9,7 +9,9 @@ import { AuthContext } from '../context/AuthContext.jsx';
  *   isAuthenticated: boolean,
  *   status: 'idle'|'loading'|'error',
  *   error: string|null,
+ *   errorCode: string|null,
  *   login: (credentials: import('../models/index.js').Credentials) => Promise<import('../models/index.js').AuthUser>,
+ *   register: (details: Object) => Promise<import('../models/index.js').AuthUser>,
  *   logout: () => void,
  * }}
  */

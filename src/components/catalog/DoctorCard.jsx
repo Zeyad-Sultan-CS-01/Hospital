@@ -16,8 +16,20 @@ import Icon from '../ui/Icon.jsx';
 export default function DoctorCard({ doctor, specialtyName }) {
   return (
     <article className="card doctor-card">
+      <div className="doctor-card__portrait">
+        <Avatar
+          name={doctor.name}
+          src={doctor.photoUrl}
+          fallbackSrc="/doctor-placeholder.svg"
+          size={640}
+          className="doctor-card__image"
+          alt={`صورة توضيحية تجريبية لـ${doctor.gender === 'female' ? 'الطبيبة' : 'الطبيب'} ${doctor.name}`}
+        />
+        <span className="doctor-card__portrait-badge">
+          <Icon name="checkCircle" size={15} /> طبيب تجريبي
+        </span>
+      </div>
       <div className="doctor-card__head">
-        <Avatar name={doctor.name} src={doctor.photoUrl} />
         <div className="doctor-card__body">
           <h3>{doctor.name}</h3>
           {doctor.title && <p className="muted">{doctor.title}</p>}

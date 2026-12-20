@@ -40,6 +40,40 @@ describe('appointmentsApi.create', () => {
   });
 });
 
+describe('doctor catalog presentation assets', () => {
+  it('keeps a stable, distinct portrait and explicit gender for every demo doctor', async () => {
+    const doctors = await catalogApi.listDoctors();
+    const photoUrls = doctors.map((doctor) => doctor.photoUrl);
+    const genders = Object.fromEntries(doctors.map((doctor) => [doctor.id, doctor.gender]));
+
+    expect(photoUrls).toHaveLength(doctors.length);
+    expect(new Set(photoUrls).size).toBe(doctors.length);
+    expect(photoUrls.every((photoUrl) => photoUrl.startsWith('https://images.unsplash.com/'))).toBe(
+      true,
+    );
+    expect(genders).toEqual({
+      dr_1: 'male',
+      dr_2: 'female',
+      dr_3: 'male',
+      dr_4: 'female',
+      dr_5: 'male',
+      dr_6: 'female',
+      dr_7: 'male',
+      dr_8: 'female',
+      dr_9: 'female',
+      dr_10: 'male',
+    });
+    expect(doctors.find((doctor) => doctor.id === 'dr_5').photoUrl).toContain(
+      'photo-1642975967602-653d378f3b5b',
+    );
+    expect(doctors.find((doctor) => doctor.id === 'dr_9').photoUrl).toContain(
+      'photo-1673865641073-4479f93a7776',
+    );
+    const profile = await catalogApi.getDoctorById('dr_1');
+    expect(profile.photoUrl).toBe(doctors.find((doctor) => doctor.id === 'dr_1').photoUrl);
+  });
+});
+
 describe('reception appointment date ranges', () => {
   it('shows a same-day manual booking in today and all, but not upcoming', async () => {
     const today = isoDate(0);

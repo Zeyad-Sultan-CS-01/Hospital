@@ -65,7 +65,12 @@ export default function DoctorPage() {
       >
         {doctor && (
           <header className="card doctor-header">
-            <Avatar name={doctor.name} src={doctor.photoUrl} size={72} />
+            <Avatar
+              name={doctor.name}
+              src={doctor.photoUrl}
+              fallbackSrc="/doctor-placeholder.svg"
+              size={72}
+            />
 
             <div className="doctor-header__body">
               <div className="doctor-header__badges">

@@ -279,7 +279,11 @@ export default function BookingPage() {
 
             {selectedDoctor && (
               <div className="card doctor-header">
-                <Avatar name={selectedDoctor.name} src={selectedDoctor.photoUrl} />
+                <Avatar
+                  name={selectedDoctor.name}
+                  src={selectedDoctor.photoUrl}
+                  fallbackSrc="/doctor-placeholder.svg"
+                />
                 <div className="doctor-header__body">
                   <div className="doctor-header__badges">
                     <h3>{selectedDoctor.name}</h3>

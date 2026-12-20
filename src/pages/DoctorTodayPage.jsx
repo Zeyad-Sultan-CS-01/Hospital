@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { APPOINTMENT_STATUS } from '../models/enums.js';
-import { appointmentsApi } from '../services/mockApi.js';
+import { appointmentsApi, catalogApi } from '../services/mockApi.js';
 import { useAsync } from '../hooks/useAsync.js';
 import { useAuth } from '../hooks/useAuth.js';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
@@ -15,6 +15,7 @@ import EmptyState from '../components/ui/EmptyState.jsx';
 import ErrorState from '../components/ui/ErrorState.jsx';
 import DashboardSkeleton from '../components/ui/DashboardSkeleton.jsx';
 import Button from '../components/ui/Button.jsx';
+import Avatar from '../components/ui/Avatar.jsx';
 
 /** Chronological sort key ("date time") for stable ordering. */
 const sortKey = (appointment) => `${appointment.date} ${appointment.time}`;
@@ -30,6 +31,10 @@ export default function DoctorTodayPage() {
   const today = todayISO();
 
   const query = useAsync(() => appointmentsApi.list({ doctorId: user.id }), `doctor|${user.id}`);
+  const doctorProfileQuery = useAsync(
+    () => catalogApi.getDoctorById(user.id),
+    `doctor-profile|${user.id}`,
+  );
   const appointments = useMemo(() => query.data ?? [], [query.data]);
 
   const { todayList, upcoming, patients, counts } = useMemo(() => {
@@ -140,10 +145,20 @@ export default function DoctorTodayPage() {
 
   return (
     <div className="page">
-      <PageHeader
-        title={`مرحباً، ${user.name}`}
-        description={`${formatArabicDate(today)} — جدولك ومرضاك لهذا اليوم.`}
-      />
+      <div className="doctor-dashboard-heading">
+        <Avatar
+          name={user.name}
+          src={doctorProfileQuery.data?.photoUrl}
+          fallbackSrc="/doctor-placeholder.svg"
+          size={72}
+          className="doctor-dashboard-heading__avatar"
+          alt={`صورة توضيحية للطبيب ${doctorProfileQuery.data?.name ?? user.name}`}
+        />
+        <PageHeader
+          title={`مرحباً، ${user.name}`}
+          description={`${formatArabicDate(today)} — جدولك ومرضاك لهذا اليوم.`}
+        />
+      </div>
 
       {query.status === 'loading' && (
         <>

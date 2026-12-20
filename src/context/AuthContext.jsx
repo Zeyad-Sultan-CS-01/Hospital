@@ -1,9 +1,12 @@
 import { createContext, useCallback, useEffect, useMemo, useState } from 'react';
-import { authApi } from '../services/mockApi.js';
+import {
+  getCurrentSession,
+  loginUser,
+  logoutUser,
+  registerUser as registerUserService,
+} from '../services/authService.js';
 import { setAuthToken } from '../services/apiClient.js';
-import { storage } from '../utils/storage.js';
-
-const SESSION_STORAGE_KEY = 'hospital.auth.session';
+import { getStoredProfilePhoto, saveProfilePhoto } from '../services/profilePhotoStore.js';
 
 /**
  * @typedef {import('../models/index.js').AuthSession} AuthSession
@@ -12,41 +15,57 @@ const SESSION_STORAGE_KEY = 'hospital.auth.session';
 
 export const AuthContext = createContext(null);
 
-/**
- * Read a persisted session, dropping it if it has expired or is malformed.
- * @returns {AuthSession|null}
- */
-function readStoredSession() {
-  const raw = storage.get(SESSION_STORAGE_KEY);
   if (!raw) return null;
-  try {
-    const session = JSON.parse(raw);
-    if (!session?.user || !session?.expiresAt) {
-      storage.remove(SESSION_STORAGE_KEY);
-      return null;
-    }
-    // Token expiry handling: treat an expired session as logged out.
-    if (Date.now() >= session.expiresAt) {
-      storage.remove(SESSION_STORAGE_KEY);
-      return null;
-    }
-    return session;
-  } catch {
-    storage.remove(SESSION_STORAGE_KEY);
-    return null;
-  }
-}
-
 /**
  * Provides demo authentication state to the whole app.
  * @param {{ children: import('react').ReactNode }} props
  */
 export function AuthProvider({ children }) {
-  const [session, setSession] = useState(() => readStoredSession());
+  const [session, setSession] = useState(() => getCurrentSession());
   const [status, setStatus] = useState(/** @type {'idle'|'loading'|'error'} */ ('idle'));
   const [error, setError] = useState(/** @type {string|null} */ (null));
+  const [errorCode, setErrorCode] = useState(/** @type {string|null} */ (null));
 
   const user = session?.user ?? null;
+  const userId = user?.id;
+  useEffect(() => {
+    let active = true;
+    if (userId)
+      getStoredProfilePhoto(userId)
+        .then((photoUrl) => {
+          if (active)
+            setSession((current) =>
+              current?.user?.id === userId
+                ? { ...current, user: { ...current.user, photoUrl } }
+                : current,
+            );
+        })
+        .catch(() => {
+          if (active)
+            setSession((current) =>
+              current?.user?.id === userId
+                ? { ...current, user: { ...current.user, photoUrl: '' } }
+                : current,
+            );
+        });
+    return () => {
+      active = false;
+    };
+  }, [userId]);
+
+  const updateProfilePhoto = useCallback(
+    async (blob) => {
+      if (!user || !['doctor', 'reception'].includes(user.role))
+        throw new Error('غير مسموح بتعديل هذه الصورة.');
+      const photoUrl = await saveProfilePhoto(user.id, blob);
+      setSession((current) =>
+        current?.user?.id === user.id
+          ? { ...current, user: { ...current.user, photoUrl: photoUrl ?? '' } }
+          : current,
+      );
+    },
+    [user],
+  );
 
   // Keep the HTTP client's token in sync with the current session.
   useEffect(() => {
@@ -60,15 +79,33 @@ export function AuthProvider({ children }) {
   const login = useCallback(async (credentials) => {
     setStatus('loading');
     setError(null);
+    setErrorCode(null);
     try {
-      const next = await authApi.login(credentials);
+      const next = await loginUser(credentials);
       setSession(next);
-      storage.set(SESSION_STORAGE_KEY, JSON.stringify(next));
       setStatus('idle');
       return next.user;
     } catch (err) {
       setStatus('error');
       setError(err?.message ?? 'فشل تسجيل الدخول.');
+      setErrorCode(err?.code ?? null);
+      throw err;
+    }
+  }, []);
+
+  const register = useCallback(async (details) => {
+    setStatus('loading');
+    setError(null);
+    setErrorCode(null);
+    try {
+      const next = await registerUserService(details);
+      setSession(next);
+      setStatus('idle');
+      return next.user;
+    } catch (err) {
+      setStatus('error');
+      setError(err?.message ?? 'تعذّر إنشاء الحساب.');
+      setErrorCode(err?.code ?? null);
       throw err;
     }
   }, []);
@@ -76,9 +113,10 @@ export function AuthProvider({ children }) {
   const logout = useCallback(() => {
     setSession(null);
     setAuthToken(null);
-    storage.remove(SESSION_STORAGE_KEY);
+    logoutUser();
     setStatus('idle');
     setError(null);
+    setErrorCode(null);
   }, []);
 
   const value = useMemo(
@@ -88,10 +126,13 @@ export function AuthProvider({ children }) {
       isAuthenticated: Boolean(user),
       status,
       error,
+      errorCode,
       login,
+      register,
       logout,
+      updateProfilePhoto,
     }),
-    [user, status, error, login, logout],
+    [user, status, error, errorCode, login, register, logout, updateProfilePhoto],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
