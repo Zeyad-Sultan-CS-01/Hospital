@@ -26,11 +26,16 @@ export default function AppLayout() {
   // Escape closes the mobile drawer, matching the modal/menu dismissal pattern.
   useEffect(() => {
     if (!sidebarOpen) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') setSidebarOpen(false);
     };
     document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
   }, [sidebarOpen]);
 
   const crumbs = useBreadcrumbs();

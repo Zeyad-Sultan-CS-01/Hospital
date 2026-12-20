@@ -4106,3 +4106,143 @@ button.stat:focus-visible {
     gap: 0.25rem;
   }
 }
+
+/* Responsive safeguards across route content, forms, dashboards and overlays. */
+.app-main,
+.page,
+.card,
+.grid,
+.topbar,
+.topbar__actions {
+  min-inline-size: 0;
+}
+.page {
+  inline-size: 100%;
+}
+img,
+svg,
+video,
+canvas {
+  max-inline-size: 100%;
+}
+.field input,
+.field select,
+.field textarea,
+input,
+select,
+textarea {
+  max-inline-size: 100%;
+}
+.table-wrap {
+  max-inline-size: 100%;
+}
+.modal-backdrop,
+.photo-dialog-backdrop {
+  overflow-y: auto;
+}
+.modal,
+.photo-dialog {
+  max-block-size: calc(100dvh - 2rem);
+  overflow-y: auto;
+}
+
+@media (min-width: 1600px) {
+  :root {
+    --sidebar-w: 288px;
+  }
+  .app-main {
+    padding-inline: clamp(2rem, 4vw, 4.5rem);
+  }
+}
+@media (max-width: 767px) {
+  .topbar {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding-block: 0.55rem;
+  }
+  .topbar__crumbs {
+    order: 3;
+    flex-basis: 100%;
+  }
+  .topbar__actions {
+    gap: 0.4rem;
+  }
+  .topbar__theme,
+  .topbar .notif__trigger {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
+  .app-main {
+    padding: clamp(0.75rem, 3vw, 1.25rem);
+  }
+  .page {
+    gap: 1rem;
+  }
+  .page-header--row,
+  .page-header__actions {
+    align-items: stretch;
+  }
+  .page-header__actions {
+    flex-wrap: wrap;
+  }
+  .grid--2,
+  .grid--3,
+  .grid--4,
+  .stat-grid,
+  .dash-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .card {
+    padding: clamp(0.85rem, 3vw, 1.25rem);
+  }
+  .modal-backdrop,
+  .photo-dialog-backdrop {
+    align-items: end;
+    padding: 0.5rem;
+  }
+  .modal,
+  .photo-dialog {
+    width: 100%;
+    max-width: none;
+    max-block-size: calc(100dvh - 1rem);
+    border-radius: 16px 16px 12px 12px;
+  }
+  .modal__footer,
+  .photo-dialog footer {
+    position: sticky;
+    inset-block-end: 0;
+    background: var(--color-surface);
+    padding-block-start: 0.5rem;
+  }
+}
+@media (max-width: 374px) {
+  .topbar {
+    padding-inline: 0.5rem;
+  }
+  .topbar__actions {
+    gap: 0.2rem;
+  }
+  .menu__trigger-name {
+    max-inline-size: 5.5rem;
+  }
+  .menu__trigger-role {
+    display: none;
+  }
+  .sidebar {
+    inline-size: min(var(--sidebar-w), 88vw);
+  }
+  .btn {
+    min-inline-size: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar,
+  .sidebar-backdrop,
+  .topbar *,
+  .modal,
+  .photo-dialog {
+    scroll-behavior: auto;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
