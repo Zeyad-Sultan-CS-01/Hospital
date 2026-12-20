@@ -15,7 +15,6 @@ import { getStoredProfilePhoto, saveProfilePhoto } from '../services/profilePhot
 
 export const AuthContext = createContext(null);
 
-  if (!raw) return null;
 /**
  * Provides demo authentication state to the whole app.
  * @param {{ children: import('react').ReactNode }} props
