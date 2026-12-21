@@ -9,15 +9,37 @@
  * The application currently uses this mock service in every environment.
  * VITE_USE_MOCK is informational until a real service adapter is implemented.
  */
-import { APPOINTMENT_STATUS } from '../models/enums.js';
+import { APPOINTMENT_STATUS, APPOINTMENT_STATUS_TRANSITIONS } from '../models/enums.js';
 import { generateBookingNumber, generateId } from '../utils/id.js';
-import { loginUser } from './authService.js';
+import { todayISO } from '../utils/format.js';
+import { APPOINTMENT_STATUS_LABELS } from '../utils/labels.js';
+import { matchesArabicSearch, normalizeArabicSearch } from '../utils/arabicSearch.js';
+import { normalizePhone } from '../utils/phone.js';
+import { getRegisteredUsers } from './authService.js';
 import { DOCTOR_PROFILE_PHOTOS } from './profileImages.js';
+import { storage } from '../utils/storage.js';
+import {
+  generateUniqueAppointmentQrReference,
+  isAppointmentQrReference,
+} from '../utils/appointmentQrReference.js';
 
 /** @typedef {import('../models/index.js').Appointment} Appointment */
 /** @typedef {import('../models/index.js').Doctor} Doctor */
 
 const LATENCY_MS = 350;
+const APPOINTMENT_DATE_RESTRICTED_STATUSES = new Set([
+  APPOINTMENT_STATUS.CHECKED_IN,
+  APPOINTMENT_STATUS.WAITING,
+  APPOINTMENT_STATUS.IN_CONSULTATION,
+  APPOINTMENT_STATUS.COMPLETED,
+]);
+export const ACTIVE_APPOINTMENT_STATUSES = new Set([
+  APPOINTMENT_STATUS.PENDING,
+  APPOINTMENT_STATUS.CONFIRMED,
+  APPOINTMENT_STATUS.CHECKED_IN,
+  APPOINTMENT_STATUS.WAITING,
+  APPOINTMENT_STATUS.IN_CONSULTATION,
+]);
 
 /** @param {number} [ms] */
 const delay = (ms = LATENCY_MS) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -30,6 +52,14 @@ function fail(message) {
   const error = new Error(message);
   error.name = 'MockApiError';
   return error;
+}
+
+/** Patient actors may only read or mutate their own appointments. Staff omit actorPatientId. */
+function assertPatientAppointmentAccess(appointment, options) {
+  const actorPatientId = options?.actorPatientId;
+  if (actorPatientId && appointment.patientId !== actorPatientId) {
+    throw fail('غير مصرح بالوصول إلى هذا الموعد.');
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -45,7 +75,45 @@ function toISODate(date) {
 }
 
 function today() {
-  return toISODate(new Date());
+  return todayISO();
+}
+
+export function findBookingConflict(records, candidate, excludeId = '') {
+  const active = records.filter(
+    (appointment) =>
+      appointment.id !== excludeId && ACTIVE_APPOINTMENT_STATUSES.has(appointment.status),
+  );
+  if (
+    active.some(
+      (appointment) =>
+        appointment.patientId === candidate.patientId &&
+        appointment.doctorId === candidate.doctorId &&
+        appointment.date === candidate.date,
+    )
+  ) {
+    return 'لديك موعد نشط مع هذا الطبيب في نفس اليوم.';
+  }
+  if (
+    active.some(
+      (appointment) =>
+        appointment.patientId === candidate.patientId &&
+        appointment.date === candidate.date &&
+        appointment.time === candidate.time,
+    )
+  ) {
+    return 'لديك موعد آخر في نفس الوقت.';
+  }
+  if (
+    active.some(
+      (appointment) =>
+        appointment.doctorId === candidate.doctorId &&
+        appointment.date === candidate.date &&
+        appointment.time === candidate.time,
+    )
+  ) {
+    return 'هذا الموعد محجوز بالفعل. الرجاء اختيار وقت آخر.';
+  }
+  return null;
 }
 
 /** @param {Date} date @param {number} days */
@@ -53,6 +121,23 @@ function addDays(date, days) {
   const next = new Date(date);
   next.setDate(next.getDate() + days);
   return next;
+}
+
+function isValidCalendarDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00`);
+  return (
+    !Number.isNaN(date.getTime()) &&
+    date.getFullYear() === Number(value.slice(0, 4)) &&
+    date.getMonth() + 1 === Number(value.slice(5, 7)) &&
+    date.getDate() === Number(value.slice(8, 10))
+  );
+}
+
+function isValidTime(value) {
+  if (!/^\d{2}:\d{2}$/.test(value)) return false;
+  const [hours, minutes] = value.split(':').map(Number);
+  return hours >= 0 && hours <= 23 && minutes >= 0 && minutes <= 59;
 }
 
 // ---------------------------------------------------------------------------
@@ -88,9 +173,9 @@ const specialties = [
   },
 ];
 
-// Curated Unsplash stock photos for the fictional demo clinicians. The names and
+// Local generated portraits for the fictional demo clinicians. The names and
 // clinical profiles below are mock data and do not identify the people pictured.
-// Keep Avatar's initials fallback in place if an image host is unavailable.
+// Keep Avatar's local placeholder fallback in place if an image is unavailable.
 const doctors = [
   {
     id: 'dr_1',
@@ -218,21 +303,35 @@ const patients = [
   {
     id: 'pt_1',
     name: 'محمد إبراهيم',
-    phone: '0512345678',
+    phone: '01012345678',
     age: 34,
     bloodType: 'O+',
     notes: 'حساسية من البنسلين.',
   },
-  { id: 'pt_2', name: 'فاطمة الزهراء', phone: '0523456789', age: 28, bloodType: 'A+', notes: '' },
+  {
+    id: 'pt_2',
+    name: 'فاطمة الزهراء',
+    phone: '01123456789',
+    age: 28,
+    bloodType: 'A+',
+    notes: '',
+  },
   {
     id: 'pt_3',
     name: 'عمر السيد',
-    phone: '0534567890',
+    phone: '01234567890',
     age: 52,
     bloodType: 'B+',
     notes: 'ارتفاع ضغط الدم.',
   },
-  { id: 'pt_4', name: 'سارة محمود', phone: '0545678901', age: 41, bloodType: 'AB+', notes: '' },
+  {
+    id: 'pt_4',
+    name: 'سارة محمود',
+    phone: '01545678901',
+    age: 41,
+    bloodType: 'AB+',
+    notes: '',
+  },
 ];
 
 const DOCTOR_TIMES = [
@@ -252,7 +351,7 @@ function buildSlots() {
   const slots = [];
   const base = new Date();
   doctors.forEach((doctor, doctorIndex) => {
-    for (let day = 0; day <= 6; day += 1) {
+    for (let day = 0; day < 60; day += 1) {
       const date = toISODate(addDays(base, day));
       DOCTOR_TIMES.forEach((time, timeIndex) => {
         // Deterministic-ish availability so the demo is stable across reloads.
@@ -273,7 +372,7 @@ function buildSlots() {
 
 let slots = buildSlots();
 
-let appointments = [
+const SEEDED_APPOINTMENTS = [
   {
     id: 'ap_1',
     bookingNumber: 'BK-DEMO01',
@@ -315,6 +414,200 @@ let appointments = [
   },
 ];
 
+export const APPOINTMENTS_STORAGE_KEY = 'shifaa.clinic.appointments';
+let appointments = null;
+let walkInPatients = null;
+let appointmentStoreError = null;
+const appointmentSubscribers = new Set();
+
+function invalidAppointmentStore(message = 'بيانات المواعيد المحفوظة غير صالحة.') {
+  return fail(`${message} لم يتم استبدال البيانات المحفوظة.`);
+}
+
+function normalizeAppointments(records) {
+  if (!Array.isArray(records)) throw invalidAppointmentStore();
+  const ids = new Set();
+  const bookingNumbers = new Set();
+  const qrReferences = new Set();
+  const statuses = new Set(Object.values(APPOINTMENT_STATUS));
+  return records.map((record) => {
+    if (
+      !record ||
+      typeof record !== 'object' ||
+      typeof record.id !== 'string' ||
+      !record.id.trim() ||
+      typeof record.bookingNumber !== 'string' ||
+      !record.bookingNumber.trim() ||
+      typeof record.patientId !== 'string' ||
+      !record.patientId.trim() ||
+      typeof record.doctorId !== 'string' ||
+      !record.doctorId.trim() ||
+      !isValidCalendarDate(record.date) ||
+      !isValidTime(record.time) ||
+      !statuses.has(record.status) ||
+      ids.has(record.id) ||
+      bookingNumbers.has(record.bookingNumber) ||
+      (record.appointmentQrReference != null &&
+        record.appointmentQrReference !== '' &&
+        (!isAppointmentQrReference(record.appointmentQrReference) ||
+          qrReferences.has(record.appointmentQrReference)))
+    ) {
+      throw invalidAppointmentStore();
+    }
+    ids.add(record.id);
+    bookingNumbers.add(record.bookingNumber);
+    if (record.appointmentQrReference) qrReferences.add(record.appointmentQrReference);
+    return {
+      ...record,
+      patientName: String(record.patientName ?? ''),
+      patientPhone: String(record.patientPhone ?? ''),
+      doctorName: String(record.doctorName ?? ''),
+      specialtyId: String(record.specialtyId ?? ''),
+      notes: String(record.notes ?? ''),
+      createdAt: String(record.createdAt ?? ''),
+    };
+  });
+}
+
+function migrateAppointmentQrReferences(records) {
+  const reserved = new Set(records.map((record) => record.appointmentQrReference).filter(Boolean));
+  let changed = false;
+  const migrated = records.map((record) => {
+    if (record.appointmentQrReference) return record;
+    let appointmentQrReference;
+    try {
+      appointmentQrReference = generateUniqueAppointmentQrReference(reserved);
+    } catch (error) {
+      throw invalidAppointmentStore(error.message || 'تعذّر إنشاء معرّف QR آمن للموعد.');
+    }
+    reserved.add(appointmentQrReference);
+    changed = true;
+    return { ...record, appointmentQrReference };
+  });
+  return { appointments: migrated, changed };
+}
+
+function normalizeWalkInPatients(records) {
+  if (!Array.isArray(records)) throw invalidAppointmentStore();
+  const ids = new Set();
+  return records.map((record) => {
+    if (
+      !record ||
+      typeof record !== 'object' ||
+      typeof record.id !== 'string' ||
+      !record.id.trim() ||
+      typeof record.name !== 'string' ||
+      typeof record.phone !== 'string' ||
+      ids.has(record.id)
+    ) {
+      throw invalidAppointmentStore();
+    }
+    ids.add(record.id);
+    return { ...record, notes: String(record.notes ?? '') };
+  });
+}
+
+function persistAppointmentSnapshot(nextAppointments, nextWalkInPatients = walkInPatients ?? []) {
+  let serialized;
+  try {
+    serialized = JSON.stringify({
+      version: 1,
+      appointments: nextAppointments,
+      walkInPatients: nextWalkInPatients,
+    });
+  } catch {
+    throw fail('تعذّر تجهيز بيانات المواعيد للحفظ.');
+  }
+  if (!storage.set(APPOINTMENTS_STORAGE_KEY, serialized)) {
+    throw fail('تعذّر حفظ المواعيد في التخزين المحلي. تحقق من إعدادات المتصفح أو مساحة التخزين.');
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('shifaa:appointments-change'));
+  }
+}
+
+function handleExternalAppointmentChange(event) {
+  if (event.key !== APPOINTMENTS_STORAGE_KEY) return;
+  appointments = null;
+  walkInPatients = null;
+  appointmentStoreError = null;
+  slots = buildSlots();
+  appointmentSubscribers.forEach((listener) => listener());
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('shifaa:appointments-change'));
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', handleExternalAppointmentChange);
+}
+
+function restoreSlotReservations(records) {
+  records.forEach((appointment) => {
+    if (!isActiveForSlot(appointment)) return;
+    const slot = slots.find(
+      (item) =>
+        item.doctorId === appointment.doctorId &&
+        item.date === appointment.date &&
+        item.startTime === appointment.time,
+    );
+    if (slot) slot.available = false;
+  });
+}
+
+function ensureAppointmentStore() {
+  if (appointmentStoreError) throw appointmentStoreError;
+  if (appointments !== null) {
+    if (storage.get(APPOINTMENTS_STORAGE_KEY) === null) {
+      appointments = null;
+      walkInPatients = null;
+      slots = buildSlots();
+    } else {
+      return appointments;
+    }
+  }
+
+  try {
+    const raw = storage.get(APPOINTMENTS_STORAGE_KEY);
+    let storedAppointments;
+    let storedWalkInPatients;
+    if (raw === null) {
+      storedAppointments = SEEDED_APPOINTMENTS;
+      storedWalkInPatients = [];
+    } else {
+      let stored;
+      try {
+        stored = JSON.parse(raw);
+      } catch {
+        throw invalidAppointmentStore('تعذّر قراءة بيانات المواعيد المحفوظة.');
+      }
+      if (
+        !Array.isArray(stored) &&
+        (!stored || typeof stored !== 'object' || (stored.version != null && stored.version !== 1))
+      ) {
+        throw invalidAppointmentStore('إصدار بيانات المواعيد المحفوظة غير مدعوم.');
+      }
+      // Accept an array written by an earlier demo build as a safe legacy shape.
+      storedAppointments = Array.isArray(stored) ? stored : stored?.appointments;
+      storedWalkInPatients = Array.isArray(stored)
+        ? []
+        : normalizeWalkInPatients(stored?.walkInPatients ?? []);
+    }
+    const normalized = normalizeAppointments(storedAppointments);
+    const migration = migrateAppointmentQrReferences(normalized);
+    if (raw === null || migration.changed) {
+      persistAppointmentSnapshot(migration.appointments, storedWalkInPatients);
+    }
+    appointments = migration.appointments;
+    walkInPatients = storedWalkInPatients;
+    restoreSlotReservations(appointments);
+    return appointments;
+  } catch (error) {
+    appointmentStoreError = error;
+    throw error;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -326,23 +619,9 @@ const matches = (value, query) =>
     .includes(query);
 
 /** @param {string} id */
-const isActiveForSlot = (appointment) => appointment.status !== APPOINTMENT_STATUS.CANCELLED;
-
-// ---------------------------------------------------------------------------
-// Auth
-// ---------------------------------------------------------------------------
-
-export const authApi = {
-  /**
-   * Demo login. Validates against seeded users, case-insensitively.
-   * @param {import('../models/index.js').Credentials} credentials
-   * @returns {Promise<import('../models/index.js').AuthSession>}
-   */
-  async login({ role, username, password }) {
-    await delay();
-    return loginUser({ role, username, password });
-  },
-};
+const isActiveForSlot = (appointment) => ACTIVE_APPOINTMENT_STATUSES.has(appointment.status);
+const findDoctorSlot = (doctorId, date, time) =>
+  slots.find((slot) => slot.doctorId === doctorId && slot.date === date && slot.startTime === time);
 
 // ---------------------------------------------------------------------------
 // Catalog (specialties + doctors)
@@ -355,11 +634,17 @@ export const catalogApi = {
    */
   async listSpecialties({ search = '' } = {}) {
     await delay();
-    const query = String(search).trim().toLowerCase();
+    const withDoctorCount = (specialty) => ({
+      ...specialty,
+      doctorCount: doctors.filter((doctor) => doctor.specialtyId === specialty.id).length,
+    });
+    const query = normalizeArabicSearch(search);
     const result = query
-      ? specialties.filter((s) => matches(s.name, query) || matches(s.description, query))
+      ? specialties.filter(
+          (s) => matchesArabicSearch(s.name, query) || matchesArabicSearch(s.description, query),
+        )
       : specialties;
-    return clone(result);
+    return clone(result.map(withDoctorCount));
   },
 
   /** @param {string} id */
@@ -367,7 +652,10 @@ export const catalogApi = {
     await delay(150);
     const found = specialties.find((s) => s.id === id);
     if (!found) throw fail('التخصص غير موجود.');
-    return clone(found);
+    return clone({
+      ...found,
+      doctorCount: doctors.filter((doctor) => doctor.specialtyId === found.id).length,
+    });
   },
 
   /**
@@ -376,10 +664,13 @@ export const catalogApi = {
    */
   async listDoctors({ specialtyId, search = '' } = {}) {
     await delay();
-    const query = String(search).trim().toLowerCase();
+    const query = normalizeArabicSearch(search);
     const result = doctors.filter((doctor) => {
       const specialtyOk = !specialtyId || doctor.specialtyId === specialtyId;
-      const searchOk = !query || matches(doctor.name, query) || matches(doctor.title, query);
+      const searchOk =
+        !query ||
+        matchesArabicSearch(doctor.name, query) ||
+        matchesArabicSearch(doctor.title, query);
       return specialtyOk && searchOk;
     });
     return clone(result);
@@ -400,6 +691,7 @@ export const catalogApi = {
    * @returns {Promise<import('../models/index.js').TimeSlot[]>}
    */
   async listDoctorAvailability(doctorId, { days = 7 } = {}) {
+    ensureAppointmentStore();
     await delay();
     const limitDate = toISODate(addDays(new Date(), days));
     const result = slots.filter(
@@ -414,11 +706,25 @@ export const catalogApi = {
 // ---------------------------------------------------------------------------
 
 export const appointmentsApi = {
+  subscribe(listener) {
+    appointmentSubscribers.add(listener);
+    return () => appointmentSubscribers.delete(listener);
+  },
+
+  refresh() {
+    appointments = null;
+    walkInPatients = null;
+    appointmentStoreError = null;
+    slots = buildSlots();
+    return ensureAppointmentStore();
+  },
+
   /**
    * @param {{ date?: string, status?: string, search?: string, doctorId?: string, patientId?: string }} [filters]
    * @returns {Promise<Appointment[]>}
    */
   async list({ date, status, search = '', doctorId, patientId } = {}) {
+    ensureAppointmentStore();
     await delay();
     const query = String(search).trim().toLowerCase();
     const result = appointments.filter((appointment) => {
@@ -436,12 +742,38 @@ export const appointmentsApi = {
     return clone(result);
   },
 
-  /** @param {string} id */
-  async getById(id) {
+  async findPatientsByPhone(phone) {
+    ensureAppointmentStore();
+    await delay(100);
+    return clone(findPatientsByPhone(phone));
+  },
+
+  /** @param {string} id @param {{ actorPatientId?: string }} [options] */
+  async getById(id, options) {
+    ensureAppointmentStore();
     await delay(150);
     const found = appointments.find((a) => a.id === id);
     if (!found) throw fail('الموعد غير موجود.');
+    assertPatientAppointmentAccess(found, options);
     return clone(found);
+  },
+
+  /** Look up one appointment by its opaque Appointment QR reference. */
+  async getByQrReference(reference) {
+    ensureAppointmentStore();
+    await delay(150);
+    if (!isAppointmentQrReference(reference)) throw fail('معرّف QR للموعد غير صالح.');
+    const matchesForReference = appointments.filter(
+      (appointment) => appointment.appointmentQrReference === reference,
+    );
+    if (matchesForReference.length === 0) throw fail('لم يتم العثور على موعد بهذا المعرّف.');
+    if (matchesForReference.length !== 1) {
+      throw fail('معرّف QR مرتبط بأكثر من موعد. يرجى مراجعة بيانات المواعيد المحفوظة.');
+    }
+    const appointmentSummary = { ...matchesForReference[0] };
+    delete appointmentSummary.patientPhone;
+    delete appointmentSummary.notes;
+    return clone(appointmentSummary);
   },
 
   /**
@@ -451,26 +783,79 @@ export const appointmentsApi = {
    * @returns {Promise<Appointment>}
    */
   async create(input) {
+    ensureAppointmentStore();
     await delay();
+    if (!input || typeof input !== 'object') throw fail('بيانات الحجز غير صالحة.');
     const { doctorId, date, time } = input;
+
+    if (
+      typeof doctorId !== 'string' ||
+      !doctorId.trim() ||
+      typeof input.patientId !== 'string' ||
+      !input.patientId.trim() ||
+      typeof input.patientName !== 'string' ||
+      !input.patientName.trim() ||
+      !isValidCalendarDate(date) ||
+      !isValidTime(time)
+    ) {
+      throw fail('بيانات الحجز غير مكتملة أو غير صالحة.');
+    }
 
     if (date < today()) throw fail('لا يمكن الحجز في تاريخ ماضٍ.');
 
-    const conflict = appointments.find(
-      (a) => a.doctorId === doctorId && a.date === date && a.time === time && isActiveForSlot(a),
-    );
-    if (conflict) throw fail('هذا الموعد محجوز بالفعل. الرجاء اختيار وقت آخر.');
-
-    const slot = slots.find(
-      (s) => s.doctorId === doctorId && s.date === date && s.startTime === time,
-    );
-    if (slot && !slot.available) throw fail('هذا الوقت غير متاح للحجز.');
-
     const doctor = doctors.find((d) => d.id === doctorId);
+    if (!doctor) throw fail('الطبيب غير موجود.');
+
+    let patientId = input.patientId;
+    let walkInPatient = null;
+    if (patientId === 'walkin' || patientId === 'guest') {
+      if (input.createNewPatient) {
+        walkInPatient = createWalkInPatient(input.patientName, input.patientPhone);
+      } else {
+        const matches = findPatientsByPhone(input.patientPhone);
+        if (matches.length > 1) {
+          const error = fail('يوجد أكثر من مريض بهذا الرقم، اختر المريض.');
+          error.code = 'AMBIGUOUS_PATIENT_PHONE';
+          error.matches = clone(matches);
+          throw error;
+        }
+        if (matches.length === 1) patientId = matches[0].id;
+        else walkInPatient = createWalkInPatient(input.patientName, input.patientPhone);
+      }
+      if (walkInPatient) patientId = walkInPatient.id;
+    }
+
+    const conflictMessage = findBookingConflict(appointments, {
+      patientId,
+      doctorId,
+      date,
+      time,
+    });
+    if (conflictMessage) throw fail(conflictMessage);
+
+    const slot = findDoctorSlot(doctorId, date, time);
+    if (!slot) throw fail('هذا الوقت ليس ضمن جدول الطبيب المتاح للحجز.');
+    if (!slot.available) throw fail('هذا الوقت غير متاح للحجز.');
+
+    let id = generateId('ap');
+    while (appointments.some((existing) => existing.id === id)) id = generateId('ap');
+    let bookingNumber = generateBookingNumber();
+    while (appointments.some((existing) => existing.bookingNumber === bookingNumber)) {
+      bookingNumber = generateBookingNumber();
+    }
+    let appointmentQrReference;
+    try {
+      appointmentQrReference = generateUniqueAppointmentQrReference(
+        new Set(appointments.map((existing) => existing.appointmentQrReference)),
+      );
+    } catch (error) {
+      throw fail(error.message || 'تعذّر إنشاء معرّف QR آمن للموعد.');
+    }
     const appointment = {
-      id: generateId('ap'),
-      bookingNumber: generateBookingNumber(),
-      patientId: input.patientId,
+      id,
+      bookingNumber,
+      appointmentQrReference,
+      patientId,
       patientName: input.patientName,
       patientPhone: input.patientPhone ?? '',
       doctorId,
@@ -483,7 +868,13 @@ export const appointmentsApi = {
       createdAt: new Date().toISOString(),
     };
 
-    appointments = [appointment, ...appointments];
+    const nextAppointments = [appointment, ...appointments];
+    const nextWalkInPatients = walkInPatient
+      ? [...(walkInPatients ?? []), walkInPatient]
+      : walkInPatients;
+    persistAppointmentSnapshot(nextAppointments, nextWalkInPatients);
+    appointments = nextAppointments;
+    walkInPatients = nextWalkInPatients;
     if (slot) slot.available = false;
     return clone(appointment);
   },
@@ -494,47 +885,84 @@ export const appointmentsApi = {
    * moves the slot reservation from the old time to the new one.
    * @param {string} id
    * @param {Partial<Appointment>} patch
+   * @param {{ actorPatientId?: string }} [options]
    * @returns {Promise<Appointment>}
    */
-  async update(id, patch) {
+  async update(id, patch, options) {
+    if (patch.status === APPOINTMENT_STATUS.CANCELLED) return appointmentsApi.cancel(id, options);
+    ensureAppointmentStore();
     await delay();
     const index = appointments.findIndex((a) => a.id === id);
     if (index === -1) throw fail('الموعد غير موجود.');
 
     const current = appointments[index];
+    assertPatientAppointmentAccess(current, options);
+    if (
+      patch.status !== current.status &&
+      APPOINTMENT_DATE_RESTRICTED_STATUSES.has(patch.status) &&
+      current.date !== today()
+    ) {
+      throw fail(
+        'لا يمكن تسجيل الوصول أو الانتظار أو بدء الكشف أو إكمال الموعد إلا في تاريخه المسجل.',
+      );
+    }
+    if (patch.doctorId && patch.doctorId !== current.doctorId) {
+      throw fail('يرجى استخدام خدمة إعادة تعيين الطبيب لتغيير الطبيب المسؤول.');
+    }
     const nextDate = patch.date ?? current.date;
     const nextTime = patch.time ?? current.time;
     const scheduleChanged = nextDate !== current.date || nextTime !== current.time;
+    let nextSlot = null;
 
     if (patch.status && patch.status !== current.status) {
-      const allowedTransition =
-        current.status === APPOINTMENT_STATUS.PENDING &&
-        patch.status === APPOINTMENT_STATUS.COMPLETED;
-      if (!allowedTransition) throw fail('لا يمكن تغيير حالة هذا الموعد.');
+      const allowed = APPOINTMENT_STATUS_TRANSITIONS[current.status] ?? [];
+      if (!allowed.includes(patch.status)) {
+        const fromLabel = APPOINTMENT_STATUS_LABELS[current.status] ?? current.status;
+        const toLabel = APPOINTMENT_STATUS_LABELS[patch.status] ?? patch.status;
+        throw fail(`لا يمكن نقل حالة الموعد من ${fromLabel} إلى ${toLabel}.`);
+      }
     }
 
     if (scheduleChanged) {
       if (current.status !== APPOINTMENT_STATUS.PENDING) {
         throw fail('لا يمكن تعديل موعد غير معلّق.');
       }
+      if (!isValidCalendarDate(nextDate) || !isValidTime(nextTime)) {
+        throw fail('التاريخ أو الوقت المطلوب غير صالح.');
+      }
       if (nextDate < today()) throw fail('لا يمكن الحجز في تاريخ ماضٍ.');
 
-      const conflict = appointments.find(
-        (a) =>
-          a.id !== id &&
-          a.doctorId === current.doctorId &&
-          a.date === nextDate &&
-          a.time === nextTime &&
-          isActiveForSlot(a),
+      const conflictMessage = findBookingConflict(
+        appointments,
+        { ...current, date: nextDate, time: nextTime },
+        id,
       );
-      if (conflict) throw fail('هذا الموعد محجوز بالفعل. الرجاء اختيار وقت آخر.');
+      if (conflictMessage) throw fail(conflictMessage);
 
-      const nextSlot = slots.find(
-        (s) => s.doctorId === current.doctorId && s.date === nextDate && s.startTime === nextTime,
-      );
-      if (nextSlot && !nextSlot.available) throw fail('هذا الوقت غير متاح للحجز.');
+      nextSlot = findDoctorSlot(current.doctorId, nextDate, nextTime);
+      if (!nextSlot) throw fail('هذا الوقت ليس ضمن جدول الطبيب المتاح للحجز.');
+      if (!nextSlot.available) throw fail('هذا الوقت غير متاح للحجز.');
+    }
 
-      // Move the reservation: release the previous slot, occupy the new one.
+    const updated = {
+      ...current,
+      ...patch,
+      id,
+      appointmentQrReference: current.appointmentQrReference,
+      date: nextDate,
+      time: nextTime,
+      ...(patch.status === APPOINTMENT_STATUS.CHECKED_IN
+        ? { checkedInAt: current.checkedInAt ?? new Date().toISOString() }
+        : {}),
+      ...(patch.status === APPOINTMENT_STATUS.COMPLETED
+        ? { completedAt: new Date().toISOString() }
+        : {}),
+    };
+    const nextAppointments = [...appointments];
+    nextAppointments[index] = updated;
+    persistAppointmentSnapshot(nextAppointments);
+    appointments = nextAppointments;
+    if (scheduleChanged) {
       const previousSlot = slots.find(
         (s) =>
           s.doctorId === current.doctorId &&
@@ -544,35 +972,100 @@ export const appointmentsApi = {
       if (previousSlot) previousSlot.available = true;
       if (nextSlot) nextSlot.available = false;
     }
+    return clone(updated);
+  },
 
-    appointments[index] = { ...current, ...patch, id, date: nextDate, time: nextTime };
-    return clone(appointments[index]);
+  /** Reassign an appointment while keeping the doctor's slot reservations consistent. */
+  async reassignDoctor(id, doctorId) {
+    ensureAppointmentStore();
+    await delay();
+    const index = appointments.findIndex((appointment) => appointment.id === id);
+    if (index < 0) throw fail('الموعد غير موجود.');
+    const current = appointments[index];
+    if (current.doctorId === doctorId) return clone(current);
+    if (
+      ![
+        APPOINTMENT_STATUS.PENDING,
+        APPOINTMENT_STATUS.CONFIRMED,
+        APPOINTMENT_STATUS.CHECKED_IN,
+        APPOINTMENT_STATUS.WAITING,
+      ].includes(current.status)
+    ) {
+      throw fail('لا يمكن تغيير الطبيب بعد بدء الكشف أو إغلاق الموعد.');
+    }
+    const doctor = doctors.find((item) => item.id === doctorId);
+    if (!doctor) throw fail('الطبيب غير موجود.');
+    const conflictMessage = findBookingConflict(
+      appointments,
+      {
+        patientId: current.patientId,
+        doctorId,
+        date: current.date,
+        time: current.time,
+      },
+      id,
+    );
+    if (conflictMessage) throw fail(conflictMessage);
+
+    const nextSlot = slots.find(
+      (slot) =>
+        slot.doctorId === doctorId && slot.date === current.date && slot.startTime === current.time,
+    );
+    if (!nextSlot || !nextSlot.available) throw fail('موعد الطبيب الجديد غير متاح في هذا الوقت.');
+
+    const previousSlot = slots.find(
+      (slot) =>
+        slot.doctorId === current.doctorId &&
+        slot.date === current.date &&
+        slot.startTime === current.time,
+    );
+    const reassigned = {
+      ...current,
+      doctorId: doctor.id,
+      doctorName: doctor.name,
+      specialtyId: doctor.specialtyId,
+    };
+    const nextAppointments = [...appointments];
+    nextAppointments[index] = reassigned;
+    persistAppointmentSnapshot(nextAppointments);
+    appointments = nextAppointments;
+    if (previousSlot) previousSlot.available = true;
+    if (nextSlot) nextSlot.available = false;
+    return clone(reassigned);
   },
 
   /**
    * Cancel an appointment and release its slot.
    * @param {string} id
+   * @param {{ actorPatientId?: string }} [options]
    * @returns {Promise<Appointment>}
    */
-  async cancel(id) {
+  async cancel(id, options) {
+    ensureAppointmentStore();
     await delay();
     const index = appointments.findIndex((a) => a.id === id);
     if (index === -1) throw fail('الموعد غير موجود.');
+    assertPatientAppointmentAccess(appointments[index], options);
     if (appointments[index].status === APPOINTMENT_STATUS.CANCELLED) {
       throw fail('الموعد ملغى بالفعل.');
     }
-    if (appointments[index].status !== APPOINTMENT_STATUS.PENDING) {
-      throw fail('لا يمكن إلغاء موعد مكتمل.');
+    const allowed = APPOINTMENT_STATUS_TRANSITIONS[appointments[index].status] ?? [];
+    if (!allowed.includes(APPOINTMENT_STATUS.CANCELLED)) {
+      throw fail('لا يمكن إلغاء هذا الموعد بعد بدء الكشف أو إغلاقه.');
     }
-    appointments[index] = { ...appointments[index], status: APPOINTMENT_STATUS.CANCELLED };
+    const cancelled = { ...appointments[index], status: APPOINTMENT_STATUS.CANCELLED };
+    const nextAppointments = [...appointments];
+    nextAppointments[index] = cancelled;
+    persistAppointmentSnapshot(nextAppointments);
+    appointments = nextAppointments;
     const slot = slots.find(
       (s) =>
-        s.doctorId === appointments[index].doctorId &&
-        s.date === appointments[index].date &&
-        s.startTime === appointments[index].time,
+        s.doctorId === cancelled.doctorId &&
+        s.date === cancelled.date &&
+        s.startTime === cancelled.time,
     );
     if (slot) slot.available = true;
-    return clone(appointments[index]);
+    return clone(cancelled);
   },
 };
 
@@ -580,13 +1073,60 @@ export const appointmentsApi = {
 // Patients
 // ---------------------------------------------------------------------------
 
+function createWalkInPatient(name, phone) {
+  const id = generateId('pt');
+  const patient = {
+    id,
+    name: String(name ?? '').trim(),
+    phone: String(phone ?? '').trim(),
+    notes: '',
+  };
+  return patient;
+}
+
+function allPatients() {
+  ensureAppointmentStore();
+  const registeredPatients = getRegisteredUsers().map((account) => {
+    return {
+      id: account.id,
+      name: account.name,
+      phone: account.phone ?? '',
+      age: undefined,
+      notes: '',
+    };
+  });
+  return [...patients, ...(walkInPatients ?? []), ...registeredPatients];
+}
+
+export function findPatientsByPhone(phone, records = allPatients()) {
+  const normalized = normalizePhone(phone);
+  if (!normalized) return [];
+  const unique = new Map();
+  records.forEach((patient) => {
+    if (normalizePhone(patient.phone) === normalized && !unique.has(patient.id)) {
+      unique.set(patient.id, patient);
+    }
+  });
+  return [...unique.values()];
+}
+
 export const patientsApi = {
-  /** @param {string} id */
+  /** @param {string} id @returns {Promise<import('../models/index.js').Patient>} */
   async getById(id) {
     await delay(150);
-    const found = patients.find((p) => p.id === id);
+    const found = allPatients().find((patient) => patient.id === id);
     if (!found) throw fail('الملف الطبي غير موجود.');
     return clone(found);
+  },
+
+  /** @param {{ search?: string }} [filters] */
+  async list({ search = '' } = {}) {
+    await delay(150);
+    const query = String(search).trim().toLowerCase();
+    const result = allPatients().filter(
+      (patient) => !query || matches(patient.name, query) || matches(patient.phone, query),
+    );
+    return clone(result);
   },
 };
 

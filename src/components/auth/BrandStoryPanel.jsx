@@ -12,7 +12,8 @@ export default function BrandStoryPanel({ eyebrow, title, description, features,
         className="auth-register-visual__photo"
         src={HERO_IMAGE}
         alt=""
-        fetchPriority="high"
+        // eslint-disable-next-line react/no-unknown-property
+        fetchpriority="high"
         onError={(event) => {
           event.currentTarget.hidden = true;
         }}

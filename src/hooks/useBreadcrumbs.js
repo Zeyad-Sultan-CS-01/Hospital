@@ -58,6 +58,8 @@ export function useBreadcrumbs() {
       items.push({ label: 'تعديل الموعد' });
     } else if (pathname === '/record') {
       items.push({ label: 'ملفي الطبي' });
+    } else if (pathname === '/reception/archive') {
+      items.push({ label: 'الأرشيف' });
     } else if (pathname === '/reception/book') {
       items.push({ label: 'حجز يدوي', to: '/reception' });
     } else if (pathname.startsWith('/doctor/visits/')) {

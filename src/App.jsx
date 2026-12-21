@@ -17,7 +17,11 @@ const MyAppointmentsPage = lazy(() => import('./pages/MyAppointmentsPage.jsx'));
 const EditAppointmentPage = lazy(() => import('./pages/EditAppointmentPage.jsx'));
 const MedicalRecordPage = lazy(() => import('./pages/MedicalRecordPage.jsx'));
 const ReceptionSchedulePage = lazy(() => import('./pages/ReceptionSchedulePage.jsx'));
+const ReceptionArchivePage = lazy(() => import('./pages/ReceptionArchivePage.jsx'));
 const ReceptionBookingPage = lazy(() => import('./pages/ReceptionBookingPage.jsx'));
+const ReceptionAppointmentScannerPage = lazy(
+  () => import('./pages/ReceptionAppointmentScannerPage.jsx'),
+);
 const DoctorTodayPage = lazy(() => import('./pages/DoctorTodayPage.jsx'));
 const VisitDetailsPage = lazy(() => import('./pages/VisitDetailsPage.jsx'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage.jsx'));
@@ -60,10 +64,17 @@ export default function App() {
               element={forRoles([ROLES.RECEPTION], <ReceptionSchedulePage />)}
             />
             <Route
+              path="reception/archive"
+              element={forRoles([ROLES.RECEPTION], <ReceptionArchivePage />)}
+            />
+            <Route
               path="reception/book"
               element={forRoles([ROLES.RECEPTION], <ReceptionBookingPage />)}
             />
-
+            <Route
+              path="reception/scan"
+              element={forRoles([ROLES.RECEPTION], <ReceptionAppointmentScannerPage />)}
+            />
             {/* Doctor */}
             <Route path="doctor" element={forRoles([ROLES.DOCTOR], <DoctorTodayPage />)} />
             <Route

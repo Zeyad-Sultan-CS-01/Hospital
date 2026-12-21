@@ -68,6 +68,7 @@ export default function DoctorPage() {
             <Avatar
               name={doctor.name}
               src={doctor.photoUrl}
+              doctorId={doctor.id}
               fallbackSrc="/doctor-placeholder.svg"
               size={72}
             />
@@ -101,7 +102,7 @@ export default function DoctorPage() {
                 {doctor.consultationFee != null && (
                   <div>
                     <dt>رسوم الكشف</dt>
-                    <dd>{doctor.consultationFee} ر.س</dd>
+                    <dd>{doctor.consultationFee} ج.م</dd>
                   </div>
                 )}
                 {specialty && (

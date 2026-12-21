@@ -1,7 +1,6 @@
 const DB_NAME = 'shifaa-profile-photos';
 const DB_VERSION = 1;
 const STORE = 'photos';
-const urls = new Map();
 let databasePromise;
 
 function openDatabase() {
@@ -34,18 +33,14 @@ function openDatabase() {
   return databasePromise;
 }
 
-function releaseProfilePhotoUrl(id) {
-  const url = urls.get(id);
-  if (url) URL.revokeObjectURL(url);
-  urls.delete(id);
-}
-
-function createProfilePhotoUrl(id, blob) {
-  releaseProfilePhotoUrl(id);
-  if (!(blob instanceof Blob)) return '';
-  const url = URL.createObjectURL(blob);
-  urls.set(id, url);
-  return url;
+function blobToDataUrl(blob) {
+  if (!(blob instanceof Blob)) return Promise.resolve('');
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => reject(reader.error ?? new Error('Could not read profile photo.'));
+    reader.readAsDataURL(blob);
+  });
 }
 
 export async function getStoredProfilePhoto(id) {
@@ -64,7 +59,7 @@ export async function getStoredProfilePhoto(id) {
       reject(request.error ?? tx.error ?? new Error('Could not read profile photo.'));
     tx.onabort = () => reject(tx.error ?? new Error('Photo read was aborted.'));
   });
-  return createProfilePhotoUrl(id, blob);
+  return blobToDataUrl(blob);
 }
 
 export async function saveProfilePhoto(id, blob) {
@@ -84,5 +79,13 @@ export async function saveProfilePhoto(id, blob) {
     tx.onerror = () => reject(tx.error ?? new Error('Could not save profile photo.'));
     tx.onabort = () => reject(tx.error ?? new Error('Photo update was aborted.'));
   });
-  return createProfilePhotoUrl(id, blob);
+  const photoUrl = await blobToDataUrl(blob);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent('shifaa:profile-photo-change', {
+        detail: { id, photoUrl },
+      }),
+    );
+  }
+  return photoUrl;
 }

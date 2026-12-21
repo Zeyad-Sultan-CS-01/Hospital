@@ -16,6 +16,8 @@ const NAV_BY_ROLE = Object.freeze({
   ],
   [ROLES.RECEPTION]: [
     { to: '/reception', label: 'لوحة الاستقبال', icon: 'home', end: true },
+    { to: '/reception/archive', label: 'الأرشيف', icon: 'archive' },
+    { to: '/reception/scan', label: 'مسح QR الموعد', icon: 'scan' },
     { to: '/reception/book', label: 'حجز يدوي', icon: 'plus' },
   ],
   [ROLES.DOCTOR]: [{ to: '/doctor', label: 'لوحة الطبيب', icon: 'home', end: true }],

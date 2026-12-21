@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { appointmentsApi, catalogApi } from '../services/mockApi.js';
 import { useAsync } from '../hooks/useAsync.js';
@@ -13,8 +13,10 @@ import Icon from '../components/ui/Icon.jsx';
 import Stepper from '../components/ui/Stepper.jsx';
 import LoadingState from '../components/ui/LoadingState.jsx';
 import ErrorState from '../components/ui/ErrorState.jsx';
-import { formatArabicDate } from '../utils/format.js';
+import AppointmentQrCode from '../components/appointments/AppointmentQrCode.jsx';
+import { formatArabicDate, todayISO } from '../utils/format.js';
 import { groupUpcomingSlotsByDate } from '../utils/slots.js';
+import { isValidEgyptianMobile, EGYPTIAN_MOBILE_ERROR } from '../utils/phone.js';
 
 const STEPS = [
   { label: 'التخصص' },
@@ -28,6 +30,7 @@ const STEPS = [
 
 /** Steps that gate the review screen; index + 1 matches the stepper position. */
 const REVIEWABLE_STEPS = [1, 2, 3, 4, 5];
+const INVALID_LINK_DATE_MESSAGE = 'التاريخ المطلوب غير متاح، اختر موعدًا آخر';
 
 /**
  * Multi-step patient booking journey:
@@ -47,15 +50,24 @@ export default function BookingPage() {
 
   const initialDate = searchParams.get('date') ?? '';
   const initialTime = searchParams.get('time') ?? '';
+  const isInitialDatePast = Boolean(initialDate) && initialDate < todayISO();
+  const safeInitialDate = isInitialDatePast ? '' : initialDate;
+  const safeInitialTime = isInitialDatePast ? '' : initialTime;
 
   const specialtiesQuery = useAsync(() => catalogApi.listSpecialties(), 'booking-specialties');
   const doctorsQuery = useAsync(() => catalogApi.listDoctors(), 'booking-doctors');
 
-  const [step, setStep] = useState(() => (initialTime ? 5 : initialDate ? 4 : 1));
+  const [step, setStep] = useState(() =>
+    safeInitialTime ? 5 : safeInitialDate ? 4 : isInitialDatePast ? 3 : 1,
+  );
   const [specialtyId, setSpecialtyId] = useState('');
   const [doctorId, setDoctorId] = useState(routeDoctorId ?? '');
-  const [date, setDate] = useState(initialDate);
-  const [time, setTime] = useState(initialTime);
+  const [date, setDate] = useState(safeInitialDate);
+  const [time, setTime] = useState(safeInitialTime);
+  const [linkNotice, setLinkNotice] = useState(() =>
+    isInitialDatePast ? INVALID_LINK_DATE_MESSAGE : '',
+  );
+  const checkedInitialSlotRef = useRef(false);
   const [patientName, setPatientName] = useState(user?.name ?? '');
   const [patientPhone, setPatientPhone] = useState('');
   const [notes, setNotes] = useState('');
@@ -89,6 +101,27 @@ export default function BookingPage() {
     [grouped, date],
   );
 
+  useEffect(() => {
+    if (
+      checkedInitialSlotRef.current ||
+      !safeInitialDate ||
+      availabilityQuery.status !== 'success'
+    ) {
+      return;
+    }
+    checkedInitialSlotRef.current = true;
+    const matchingGroup = grouped.find(([groupDate]) => groupDate === safeInitialDate);
+    const slotAvailable =
+      Boolean(matchingGroup) &&
+      (!safeInitialTime || matchingGroup[1].some((slot) => slot.startTime === safeInitialTime));
+    if (!slotAvailable) {
+      setDate('');
+      setTime('');
+      setStep(3);
+      setLinkNotice(INVALID_LINK_DATE_MESSAGE);
+    }
+  }, [availabilityQuery.status, grouped, safeInitialDate, safeInitialTime]);
+
   const selectedSpecialty = useMemo(
     () => allSpecialties.find((item) => item.id === specialtyId) ?? null,
     [allSpecialties, specialtyId],
@@ -113,10 +146,9 @@ export default function BookingPage() {
     }
     if (through >= 5) {
       if (!patientName.trim()) next.patientName = 'يرجى إدخال اسم المريض.';
-      const digits = patientPhone.replace(/\D/g, '');
-      if (!digits) next.patientPhone = 'يرجى إدخال رقم الهاتف.';
-      else if (digits.length < 9 || digits.length > 10) {
-        next.patientPhone = 'رقم الهاتف غير صحيح (من 9 إلى 10 أرقام).';
+      if (!patientPhone.trim()) next.patientPhone = 'يرجى إدخال رقم الهاتف.';
+      else if (!isValidEgyptianMobile(patientPhone)) {
+        next.patientPhone = EGYPTIAN_MOBILE_ERROR;
       }
     }
     return next;
@@ -125,7 +157,13 @@ export default function BookingPage() {
   const goNext = () => {
     const stepErrors = validateThrough(step);
     setErrors(stepErrors);
-    if (Object.keys(stepErrors).length > 0) return;
+    if (Object.keys(stepErrors).length > 0) {
+      const firstInvalid = REVIEWABLE_STEPS.find(
+        (candidate) => candidate <= step && Object.keys(validateThrough(candidate)).length > 0,
+      );
+      if (firstInvalid && firstInvalid < step) setStep(firstInvalid);
+      return;
+    }
     setStep((current) => Math.min(current + 1, STEPS.length));
   };
 
@@ -207,11 +245,15 @@ export default function BookingPage() {
               <div>
                 <dt>رقم الهاتف</dt>
                 <dd>
-                  <span className="num">{created.patientPhone}</span>
+                  <span className="num">
+                    <bdi dir="ltr">{created.patientPhone}</bdi>
+                  </span>
                 </dd>
               </div>
             )}
           </dl>
+
+          <AppointmentQrCode appointment={created} />
 
           <div className="row">
             <Link className="btn btn--primary" to="/appointments">
@@ -282,6 +324,7 @@ export default function BookingPage() {
                 <Avatar
                   name={selectedDoctor.name}
                   src={selectedDoctor.photoUrl}
+                  doctorId={selectedDoctor.id}
                   fallbackSrc="/doctor-placeholder.svg"
                 />
                 <div className="doctor-header__body">
@@ -294,7 +337,7 @@ export default function BookingPage() {
                       <span>خبرة {selectedDoctor.experienceYears} سنة</span>
                     )}
                     {selectedDoctor.consultationFee != null && (
-                      <span>رسوم الكشف: {selectedDoctor.consultationFee} ر.س</span>
+                      <span>رسوم الكشف: {selectedDoctor.consultationFee} ج.م</span>
                     )}
                   </p>
                 </div>
@@ -331,6 +374,7 @@ export default function BookingPage() {
             onChange={(event) => {
               setDate(event.target.value);
               setTime('');
+              setLinkNotice('');
               setErrors({});
             }}
           />
@@ -363,6 +407,7 @@ export default function BookingPage() {
                     aria-pressed={selected}
                     onClick={() => {
                       setTime(slot.startTime);
+                      setLinkNotice('');
                       setErrors({});
                     }}
                   >
@@ -398,7 +443,7 @@ export default function BookingPage() {
               inputMode="tel"
               required
               autoComplete="tel"
-              hint="مثال: 0512345678"
+              hint="مثال: 01012345678"
               value={patientPhone}
               error={errors.patientPhone}
               onChange={(event) => setPatientPhone(event.target.value)}
@@ -447,7 +492,9 @@ export default function BookingPage() {
               </div>
               <div>
                 <dt>رقم الهاتف</dt>
-                <dd>{patientPhone}</dd>
+                <dd>
+                  <bdi dir="ltr">{patientPhone}</bdi>
+                </dd>
               </div>
               {notes.trim() && (
                 <div>
@@ -458,7 +505,7 @@ export default function BookingPage() {
               {selectedDoctor?.consultationFee != null && (
                 <div>
                   <dt>رسوم الكشف</dt>
-                  <dd>{selectedDoctor.consultationFee} ر.س</dd>
+                  <dd>{selectedDoctor.consultationFee} ج.م</dd>
                 </div>
               )}
             </dl>
@@ -515,6 +562,18 @@ export default function BookingPage() {
         noValidate
       >
         <h2 className="sr-only">{STEPS[step - 1].label}</h2>
+
+        {linkNotice && (
+          <p className="field__error" role="alert">
+            {linkNotice}
+          </p>
+        )}
+
+        {submit.error && !isLastStep && (
+          <p className="error" role="alert">
+            {submit.error.message}
+          </p>
+        )}
 
         {renderStep()}
 

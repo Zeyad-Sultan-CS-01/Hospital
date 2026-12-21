@@ -37,7 +37,7 @@ function sortDoctors(doctors, sort) {
 
 /** Specialties & doctors catalog: instant search, filters and section cards. */
 export default function CatalogPage() {
-  useDocumentTitle('شفاء | حجز المواعيد والتخصصات الطبية');
+  useDocumentTitle('حجز المواعيد والتخصصات الطبية');
   const [search, setSearch] = useState('');
   const [specialtyId, setSpecialtyId] = useState('');
   const [sort, setSort] = useState('default');
@@ -107,7 +107,8 @@ export default function CatalogPage() {
           <img
             src="https://images.unsplash.com/photo-1666886573419-aaaca27447de?auto=format&fit=crop&w=1280&q=85"
             alt="طبيب يتحدث مع مريض خلال موعد طبي"
-            fetchPriority="high"
+            // eslint-disable-next-line react/no-unknown-property
+            fetchpriority="high"
             onError={(event) => {
               event.currentTarget.hidden = true;
             }}

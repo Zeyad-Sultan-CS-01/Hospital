@@ -21,10 +21,23 @@ const ICONS = {
       <path d="M14 3v4h4M9 13h6M9 17h6" />
     </>
   ),
+  archive: (
+    <>
+      <path d="M3 5h18v4H3z" />
+      <path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9" />
+      <path d="M10 13h4" />
+    </>
+  ),
   search: (
     <>
       <circle cx="11" cy="11" r="7" />
       <path d="m20 20-3.5-3.5" />
+    </>
+  ),
+  scan: (
+    <>
+      <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3" />
+      <path d="M8 8h8v8H8z" />
     </>
   ),
   eye: (

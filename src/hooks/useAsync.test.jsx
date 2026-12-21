@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { useAsync } from './useAsync.js';
 
 describe('useAsync', () => {
@@ -21,5 +21,24 @@ describe('useAsync', () => {
     await waitFor(() => expect(result.current.status).toBe('error'));
     expect(result.current.error).toBeInstanceOf(Error);
     expect(result.current.data).toBeNull();
+  });
+  it('ignores an older request response', async () => {
+    const old = {};
+    const fresh = {};
+    old.promise = new Promise((resolve) => {
+      old.resolve = resolve;
+    });
+    fresh.promise = new Promise((resolve) => {
+      fresh.resolve = resolve;
+    });
+    const { result, rerender } = renderHook(
+      ({ key }) => useAsync(() => (key === 'old' ? old.promise : fresh.promise), key),
+      { initialProps: { key: 'old' } },
+    );
+    rerender({ key: 'new' });
+    await act(async () => fresh.resolve('new-data'));
+    await waitFor(() => expect(result.current.data).toBe('new-data'));
+    await act(async () => old.resolve('old-data'));
+    expect(result.current.data).toBe('new-data');
   });
 });

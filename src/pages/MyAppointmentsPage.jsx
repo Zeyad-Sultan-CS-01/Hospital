@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { APPOINTMENT_STATUS } from '../models/enums.js';
 import { appointmentsApi, catalogApi } from '../services/mockApi.js';
+import { clinicWorkflow } from '../services/clinicWorkflow.js';
 import { useAsync } from '../hooks/useAsync.js';
 import { useAuth } from '../hooks/useAuth.js';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
@@ -20,7 +21,16 @@ import Modal from '../components/ui/Modal.jsx';
 import Button from '../components/ui/Button.jsx';
 import Icon from '../components/ui/Icon.jsx';
 import AppointmentCard from '../components/appointments/AppointmentCard.jsx';
+import AppointmentQrCode from '../components/appointments/AppointmentQrCode.jsx';
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
+
+const QR_ELIGIBLE_STATUSES = [
+  APPOINTMENT_STATUS.PENDING,
+  APPOINTMENT_STATUS.CONFIRMED,
+  APPOINTMENT_STATUS.CHECKED_IN,
+  APPOINTMENT_STATUS.WAITING,
+  APPOINTMENT_STATUS.IN_CONSULTATION,
+];
 
 /**
  * Patient: view, search, inspect, reschedule and cancel own appointments.
@@ -37,6 +47,7 @@ export default function MyAppointmentsPage() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [detailsId, setDetailsId] = useState(null);
+  const [qrAppointmentId, setQrAppointmentId] = useState(null);
   const [pendingCancel, setPendingCancel] = useState(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState(null);
@@ -91,6 +102,10 @@ export default function MyAppointmentsPage() {
     () => appointments.find((appointment) => appointment.id === detailsId) ?? null,
     [appointments, detailsId],
   );
+  const qrAppointment = useMemo(
+    () => appointments.find((appointment) => appointment.id === qrAppointmentId) ?? null,
+    [appointments, qrAppointmentId],
+  );
 
   const hasFilters = Boolean(debounced.trim() || status);
   const resetFilters = () => {
@@ -105,7 +120,7 @@ export default function MyAppointmentsPage() {
     setBusy(true);
     setActionError(null);
     try {
-      await appointmentsApi.cancel(pendingCancel.id);
+      await appointmentsApi.cancel(pendingCancel.id, { actorPatientId: user.id });
       toast('تم إلغاء الموعد وإتاحة الوقت للآخرين.', { tone: 'success' });
       setPendingCancel(null);
       setDetailsId(null);
@@ -122,6 +137,11 @@ export default function MyAppointmentsPage() {
       <Button variant="ghost" onClick={() => setDetailsId(appointment.id)}>
         التفاصيل
       </Button>
+      {QR_ELIGIBLE_STATUSES.includes(appointment.status) && (
+        <Button variant="secondary" onClick={() => setQrAppointmentId(appointment.id)}>
+          عرض QR الحجز
+        </Button>
+      )}
       {appointment.status === APPOINTMENT_STATUS.PENDING && (
         <>
           <Link className="btn btn--secondary" to={`/appointments/${appointment.id}/edit`}>
@@ -136,6 +156,16 @@ export default function MyAppointmentsPage() {
   );
 
   const canManage = details?.status === APPOINTMENT_STATUS.PENDING;
+
+  const completedVisitQuery = useAsync(
+    () =>
+      details?.status === APPOINTMENT_STATUS.COMPLETED
+        ? clinicWorkflow
+            .getVisitsByPatientId(user.id, user.id)
+            .then((items) => items.find((visit) => visit.appointmentId === details.id) ?? null)
+        : Promise.resolve(null),
+    `appointment-visit|${user.id}|${details?.id ?? 'none'}|${details?.status ?? 'none'}`,
+  );
 
   return (
     <div className="page">
@@ -303,8 +333,56 @@ export default function MyAppointmentsPage() {
             </dl>
 
             {details.notes && <p className="muted">ملاحظات: {details.notes}</p>}
+
+            {details.status === APPOINTMENT_STATUS.COMPLETED && completedVisitQuery.data && (
+              <section className="record" aria-labelledby="appointment-visit-summary">
+                <h3 id="appointment-visit-summary">ملخص الزيارة</h3>
+                <dl className="record__list">
+                  <div>
+                    <dt>التشخيص</dt>
+                    <dd>
+                      {completedVisitQuery.data.diagnoses?.length
+                        ? completedVisitQuery.data.diagnoses
+                            .map((diagnosis) => diagnosis.name)
+                            .join('، ')
+                        : 'لا يوجد'}
+                    </dd>
+                  </div>
+                  {completedVisitQuery.data.prescriptions?.length > 0 && (
+                    <div>
+                      <dt>الأدوية</dt>
+                      <dd>
+                        {completedVisitQuery.data.prescriptions
+                          .map((prescription) =>
+                            prescription.dose
+                              ? `${prescription.medication} — ${prescription.dose}`
+                              : prescription.medication,
+                          )
+                          .join('، ')}
+                      </dd>
+                    </div>
+                  )}
+                  {completedVisitQuery.data.clinicalNotes && (
+                    <div>
+                      <dt>ملاحظات سريرية</dt>
+                      <dd>{completedVisitQuery.data.clinicalNotes}</dd>
+                    </div>
+                  )}
+                </dl>
+              </section>
+            )}
           </>
         )}
+      </Modal>
+
+      <Modal
+        open={Boolean(qrAppointment)}
+        onClose={() => setQrAppointmentId(null)}
+        title="رمز QR للحجز"
+        size="sm"
+        className="appointment-qr-modal"
+      >
+        {qrAppointment && <AppointmentQrCode appointment={qrAppointment} />}
       </Modal>
 
       <ConfirmDialog

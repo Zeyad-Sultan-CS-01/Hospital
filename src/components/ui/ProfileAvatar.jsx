@@ -7,6 +7,7 @@ export default function ProfileAvatar({ user, role = user?.role, size = 40, clas
     <Avatar
       name={user?.name ?? ''}
       src={getProfilePhotoUrl(user)}
+      doctorId={role === 'doctor' ? user?.id : ''}
       fallbackSrc={getProfileFallbackUrl(role)}
       size={size}
       className={className}

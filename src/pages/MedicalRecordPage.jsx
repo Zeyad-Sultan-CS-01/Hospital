@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { appointmentsApi } from '../services/mockApi.js';
-import { medicalRecordsApi } from '../services/medicalRecords.js';
+import { clinicWorkflow } from '../services/clinicWorkflow.js';
+import { medicalRecordsApi, validateMedicalRecord } from '../services/medicalRecords.js';
+import { formatArabicDate } from '../utils/format.js';
 import { useAuth } from '../hooks/useAuth.js';
-import { useAuthPreferences } from '../hooks/useAuthPreferences.js';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 import { useToast } from '../hooks/useToast.js';
-import AppointmentCard from '../components/appointments/AppointmentCard.jsx';
 
 const EMPTY = {
   dateOfBirth: '',
@@ -29,13 +29,31 @@ const EMPTY = {
   notes: '',
   documents: [],
 };
+const FIELD_LABELS = {
+  dateOfBirth: 'تاريخ الميلاد',
+  gender: 'الجنس',
+  bloodGroup: 'فصيلة الدم',
+  height: 'الطول',
+  weight: 'الوزن',
+  address: 'العنوان',
+  phone: 'الهاتف',
+  chronicDiseases: 'أمراض مزمنة',
+  previousIllnesses: 'أمراض سابقة',
+  surgeries: 'عمليات سابقة',
+  allergies: 'الحساسية المعروفة',
+  medicationAllergies: 'حساسية الأدوية',
+  medications: 'الأدوية الحالية',
+  hospitalizations: 'تنويم سابق',
+  familyHistory: 'التاريخ العائلي',
+  emergencyName: 'اسم جهة الطوارئ',
+  emergencyRelationship: 'صلة القرابة',
+  emergencyPhone: 'هاتف الطوارئ',
+  notes: 'ملاحظات',
+};
 export default function MedicalRecordPage() {
   const { user } = useAuth();
-  const { language } = useAuthPreferences();
-  const { showToast } = useToast();
-  const en = language === 'en';
-  const t = (ar, english) => (en ? english : ar);
-  useDocumentTitle(t('ملفي الطبي', 'My medical record'));
+  const { toast } = useToast();
+  useDocumentTitle('ملفي الطبي');
   const [record, setRecord] = useState(null);
   const [form, setForm] = useState(EMPTY);
   const [editing, setEditing] = useState(false);
@@ -43,6 +61,41 @@ export default function MedicalRecordPage() {
   const [error, setError] = useState('');
   const [history, setHistory] = useState([]);
   const [dismissed, setDismissed] = useState(false);
+  const [attachmentBusy, setAttachmentBusy] = useState('');
+  const [attachmentError, setAttachmentError] = useState('');
+  const sessionDocumentIds = useRef(new Set());
+  const openAttachment = async (document, download = false) => {
+    const previewWindow = download ? null : window.open('', '_blank');
+    if (previewWindow) previewWindow.opener = null;
+    if (!download && !previewWindow) {
+      setAttachmentError('تعذّر فتح نافذة المعاينة. اسمح بالنوافذ المنبثقة أو استخدم التنزيل.');
+      return;
+    }
+    setAttachmentBusy(document.id);
+    setAttachmentError('');
+    let url;
+    try {
+      const stored = await medicalRecordsApi.getDocument(user.id, document.id);
+      if (!stored?.blob) throw new Error('المرفق غير متاح في التخزين المحلي.');
+      url = URL.createObjectURL(stored.blob);
+      if (download) {
+        const link = window.document.createElement('a');
+        link.href = url;
+        link.download = stored.name;
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } else {
+        previewWindow.location.href = url;
+        window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      }
+    } catch (attachmentIssue) {
+      previewWindow?.close();
+      if (url) URL.revokeObjectURL(url);
+      setAttachmentError(attachmentIssue.message || 'تعذّر فتح المرفق.');
+    } finally {
+      setAttachmentBusy('');
+    }
+  };
   useEffect(() => {
     let active = true;
     medicalRecordsApi
@@ -54,35 +107,49 @@ export default function MedicalRecordPage() {
         }
       })
       .catch(() => {
-        if (active) setError(t('تعذّر تحميل الملف الطبي.', 'Could not load the medical record.'));
+        if (active) setError('تعذّر تحميل الملف الطبي.');
       });
-    appointmentsApi
-      .list({ patientId: user.id })
-      .then((items) => {
-        if (active) setHistory(items);
+    Promise.all([
+      clinicWorkflow.getVisitsByPatientId(user.id, user.id),
+      appointmentsApi.list({ patientId: user.id }).catch(() => []),
+    ])
+      .then(([visits, appointments]) => {
+        if (!active) return;
+        const appointmentById = new Map(appointments.map((item) => [item.id, item]));
+        setHistory(
+          visits.map((visit) => ({
+            ...visit,
+            appointment: appointmentById.get(visit.appointmentId) ?? null,
+          })),
+        );
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [user.id, user.phone, en]);
+  }, [user.id, user.phone]);
   const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
-  const save = async () => {
+  const save = async (draft = false) => {
     setBusy(true);
     setError('');
     try {
-      const saved = await medicalRecordsApi.save(user.id, { ...form, name: user.name });
+      const saved = await medicalRecordsApi.save(user.id, { ...form, name: user.name }, { draft });
       setRecord(saved);
       setForm({ ...EMPTY, ...saved });
       setEditing(false);
-      showToast(t('تم حفظ الملف الطبي.', 'Medical record saved.'), 'success');
+      toast(
+        saved.status === 'complete'
+          ? 'اكتمل الملف الطبي وتم حفظه.'
+          : 'حُفظت المعلومات كمسودة غير مكتملة.',
+        { tone: 'success' },
+      );
     } catch (err) {
-      setError(err.message || t('تعذّر حفظ الملف.', 'Could not save record.'));
+      setError(err.message || 'تعذّر حفظ الملف.');
     } finally {
       setBusy(false);
     }
   };
-  const upload = (files) => {
+  const upload = async (files) => {
     const accepted = [...files];
     if (
       accepted.some(
@@ -91,18 +158,17 @@ export default function MedicalRecordPage() {
           file.size > 5 * 1024 * 1024,
       )
     ) {
-      setError(
-        t(
-          'الملفات المسموحة PDF أو JPG أو PNG وبحد أقصى 5 ميغابايت لكل ملف.',
-          'Use PDF, JPG, or PNG files up to 5 MB each.',
-        ),
-      );
+      setError('الملفات المسموحة PDF أو JPG أو PNG وبحد أقصى 5 ميغابايت لكل ملف.');
       return;
     }
-    update('documents', [
-      ...form.documents,
-      ...accepted.map((file) => ({ name: file.name, type: file.type, size: file.size })),
-    ]);
+    try {
+      const saved = await medicalRecordsApi.saveDocuments(user.id, accepted);
+      saved.forEach((document) => sessionDocumentIds.current.add(document.id));
+      setForm((current) => ({ ...current, documents: [...current.documents, ...saved] }));
+      setError('');
+    } catch (uploadError) {
+      setError(uploadError.message);
+    }
   };
   const field = (label, key, options = {}) => (
     <label className="field" key={key}>
@@ -112,7 +178,7 @@ export default function MedicalRecordPage() {
       </span>
       {options.select ? (
         <select value={form[key] || ''} onChange={(e) => update(key, e.target.value)}>
-          <option value="">{t('اختر', 'Choose')}</option>
+          <option value="">{'اختر'}</option>
           {options.select.map((item) => (
             <option key={item} value={item}>
               {item}
@@ -141,45 +207,31 @@ export default function MedicalRecordPage() {
   return (
     <div className="page">
       <header className="page-header">
-        <h1>{t('ملفي الطبي', 'My medical record')}</h1>
-        <p>
-          {record
-            ? t('حالة الملف: محفوظ', 'Record status: saved')
-            : t('الملف الطبي غير مكتمل', 'Medical record incomplete')}
-        </p>
+        <h1>{'ملفي الطبي'}</h1>
+        <p>{record ? 'حالة الملف: محفوظ' : 'الملف الطبي غير مكتمل'}</p>
       </header>
       {!record && !editing && !dismissed && (
         <section className="card">
-          <h2>{t('مرحباً بك في شفاء', 'Welcome to Shifaa')}</h2>
-          <p>
-            {t(
-              'أكمل معلوماتك الطبية لتسهيل متابعة رعايتك الصحية.',
-              'Complete your medical information to support your care.',
-            )}
-          </p>
+          <h2>{'مرحباً بك في شفاء'}</h2>
+          <p>{'أكمل معلوماتك الطبية لتسهيل متابعة رعايتك الصحية.'}</p>
           <button className="btn btn--primary" onClick={() => setEditing(true)}>
-            {t('إنشاء ملفي الطبي', 'Create my medical record')}
+            {'إنشاء ملفي الطبي'}
           </button>
           <button className="btn btn--ghost" onClick={() => setDismissed(true)}>
-            {t('لاحقاً', 'Skip for now')}
+            {'لاحقاً'}
           </button>
         </section>
       )}
       {!record && dismissed && !editing && (
         <button className="btn btn--primary" onClick={() => setEditing(true)}>
-          {t('إنشاء ملفي الطبي', 'Create my medical record')}
+          {'إنشاء ملفي الطبي'}
         </button>
       )}
       {record && !editing && (
         <>
           <section className="card record">
             <h2>{record.name || user.name}</h2>
-            <p>
-              {t(
-                'حالة الملف: مكتمل جزئياً أو كلياً حسب المعلومات المحفوظة.',
-                'Record saved. You can continue updating it anytime.',
-              )}
-            </p>
+            <p>{'حالة الملف: مكتمل جزئياً أو كلياً حسب المعلومات المحفوظة.'}</p>
             <dl className="record__list">
               {Object.entries(record)
                 .filter(
@@ -187,13 +239,45 @@ export default function MedicalRecordPage() {
                 )
                 .map(([key, value]) => (
                   <div key={key}>
-                    <dt>{key}</dt>
+                    <dt>{FIELD_LABELS[key] || key}</dt>
                     <dd>{String(value)}</dd>
                   </div>
                 ))}
             </dl>
+            {record.documents?.length > 0 && (
+              <section aria-label={'المرفقات الطبية'}>
+                <h3>{'المرفقات الطبية'}</h3>
+                <ul>
+                  {record.documents.map((document) => (
+                    <li key={document.id}>
+                      <span>
+                        {document.name} · {document.type} ·{' '}
+                        {(document.size / 1024 / 1024).toFixed(2)} MB
+                      </span>{' '}
+                      <button
+                        type="button"
+                        className="btn btn--ghost"
+                        disabled={attachmentBusy === document.id}
+                        onClick={() => openAttachment(document)}
+                      >
+                        {'فتح'}
+                      </button>{' '}
+                      <button
+                        type="button"
+                        className="btn btn--secondary"
+                        disabled={attachmentBusy === document.id}
+                        onClick={() => openAttachment(document, true)}
+                      >
+                        {'تنزيل'}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {attachmentError && <p role="alert">{attachmentError}</p>}
+              </section>
+            )}
             <button className="btn btn--primary" onClick={() => setEditing(true)}>
-              {t('تعديل الملف الطبي', 'Edit medical record')}
+              {'تعديل الملف الطبي'}
             </button>
           </section>
         </>
@@ -201,86 +285,87 @@ export default function MedicalRecordPage() {
       {editing && (
         <div className="medical-form">
           {section(
-            t('المعلومات الشخصية', 'Personal information'),
+            'المعلومات الشخصية',
             <>
-              {field(t('الاسم الكامل', 'Full name'), 'name')}
-              {field(t('تاريخ الميلاد', 'Date of birth'), 'dateOfBirth', { type: 'date' })}
-              {field(t('الجنس', 'Gender'), 'gender', {
-                select: [t('ذكر', 'Male'), t('أنثى', 'Female'), t('غير معروف', 'Unknown')],
+              <label className="field">
+                <span>{'الاسم الكامل (من الحساب)'}</span>
+                <input value={user.name || ''} readOnly aria-describedby="account-name-help" />
+                <small id="account-name-help">
+                  {'يُدار الاسم من بيانات الحساب ولا يمكن تغييره هنا.'}
+                </small>
+              </label>
+              {field('تاريخ الميلاد', 'dateOfBirth', { type: 'date' })}
+              {field('الجنس', 'gender', {
+                select: ['ذكر', 'أنثى', 'غير معروف'],
               })}
-              {field(t('فصيلة الدم', 'Blood group'), 'bloodGroup', {
-                select: [
-                  'A+',
-                  'A−',
-                  'B+',
-                  'B−',
-                  'AB+',
-                  'AB−',
-                  'O+',
-                  'O−',
-                  t('غير معروف', 'Unknown'),
-                ],
+              {field('فصيلة الدم', 'bloodGroup', {
+                select: ['A+', 'A−', 'B+', 'B−', 'AB+', 'AB−', 'O+', 'O−', 'غير معروف'],
               })}
-              {field(t('الطول (سم)', 'Height (cm)'), 'height', {
+              {field('الطول (سم)', 'height', {
                 type: 'number',
                 min: 20,
                 max: 250,
               })}
-              {field(t('الوزن (كغ)', 'Weight (kg)'), 'weight', {
+              {field('الوزن (كغ)', 'weight', {
                 type: 'number',
                 min: 1,
                 max: 500,
               })}
-              {field(t('العنوان', 'Address'), 'address')}
-              {field(t('الهاتف', 'Phone'), 'phone')}
+              {field('العنوان', 'address')}
+              {field('الهاتف', 'phone')}
             </>,
           )}
           {section(
-            t('التاريخ الطبي', 'Medical history'),
+            'التاريخ الطبي',
             <>
-              {field(t('أمراض مزمنة', 'Chronic diseases'), 'chronicDiseases', { textarea: true })}
-              {field(t('أمراض سابقة', 'Previous illnesses'), 'previousIllnesses', {
+              {field('أمراض مزمنة', 'chronicDiseases', { textarea: true })}
+              {field('أمراض سابقة', 'previousIllnesses', {
                 textarea: true,
               })}
-              {field(t('عمليات سابقة', 'Previous surgeries'), 'surgeries', { textarea: true })}
-              {field(t('الحساسية المعروفة', 'Known allergies'), 'allergies', { textarea: true })}
-              {field(t('حساسية الأدوية', 'Medication allergies'), 'medicationAllergies', {
+              {field('عمليات سابقة', 'surgeries', { textarea: true })}
+              {field('الحساسية المعروفة', 'allergies', { textarea: true })}
+              {field('حساسية الأدوية', 'medicationAllergies', {
                 textarea: true,
               })}
-              {field(t('الأدوية الحالية', 'Current medications'), 'medications', {
+              {field('الأدوية الحالية', 'medications', {
                 textarea: true,
               })}
-              {field(t('تنويم سابق', 'Previous hospitalizations'), 'hospitalizations', {
+              {field('تنويم سابق', 'hospitalizations', {
                 textarea: true,
               })}
-              {field(t('التاريخ العائلي', 'Family history'), 'familyHistory', { textarea: true })}
+              {field('التاريخ العائلي', 'familyHistory', { textarea: true })}
             </>,
           )}
           {section(
-            t('جهة اتصال للطوارئ', 'Emergency contact'),
+            'جهة اتصال للطوارئ',
             <>
-              {field(t('الاسم الكامل', 'Full name'), 'emergencyName')}
-              {field(t('صلة القرابة', 'Relationship'), 'emergencyRelationship')}
-              {field(t('الهاتف', 'Phone'), 'emergencyPhone')}
+              {field('الاسم الكامل', 'emergencyName')}
+              {field('صلة القرابة', 'emergencyRelationship')}
+              {field('الهاتف', 'emergencyPhone')}
             </>,
           )}
           {section(
-            t('معلومات إضافية', 'Additional information'),
+            'معلومات إضافية',
             <>
-              {field(t('ملاحظات طبية إضافية', 'Additional medical notes'), 'notes', {
+              {field('ملاحظات طبية إضافية', 'notes', {
                 textarea: true,
               })}
               <label className="field">
-                {t('تقارير ومرفقات (PDF/JPG/PNG حتى 5MB)', 'Reports (PDF/JPG/PNG up to 5MB)')}
+                {'تقارير ومرفقات (PDF/JPG/PNG حتى 5MB)'}
                 <input
                   type="file"
                   multiple
                   accept=".pdf,.jpg,.jpeg,.png"
-                  onChange={(e) => upload(e.target.files)}
+                  onChange={async (e) => {
+                    await upload(e.target.files);
+                    e.target.value = '';
+                  }}
                 />
               </label>
               {form.documents.map((doc) => (
-                <p key={`${doc.name}-${doc.size}`}>{doc.name}</p>
+                <p key={doc.id || `${doc.name}-${doc.size}`}>
+                  {doc.name} · {doc.type} · {(doc.size / 1024 / 1024).toFixed(2)} MB
+                </p>
               ))}
             </>,
           )}
@@ -289,31 +374,93 @@ export default function MedicalRecordPage() {
               {error}
             </p>
           )}
-          <button className="btn btn--primary" disabled={busy} onClick={save}>
-            {busy ? t('جارٍ الحفظ…', 'Saving…') : t('حفظ الملف', 'Save record')}
+          <button className="btn btn--secondary" disabled={busy} onClick={() => save(true)}>
+            {'حفظ كمسودة'}
+          </button>
+          <button
+            className="btn btn--primary"
+            disabled={busy}
+            onClick={() => {
+              const result = validateMedicalRecord(form);
+              if (!result.complete) {
+                setError('أكمل تاريخ الميلاد والجنس وفصيلة الدم لإكمال الملف، أو احفظه كمسودة.');
+                return;
+              }
+              save(false);
+            }}
+          >
+            {busy ? 'جارٍ الحفظ…' : 'حفظ الملف'}
           </button>
           <button
             className="btn btn--ghost"
             disabled={busy}
             onClick={() => {
+              medicalRecordsApi
+                .deleteDocuments(user.id, [...sessionDocumentIds.current])
+                .catch(() => {});
+              sessionDocumentIds.current.clear();
               setEditing(false);
               setError('');
             }}
           >
-            {t('إلغاء', 'Cancel')}
+            {'إلغاء'}
           </button>
         </div>
       )}
       <section aria-labelledby="history-heading">
-        <h2 id="history-heading">{t('سجل الزيارات', 'Visit history')}</h2>
+        <h2 id="history-heading">{'سجل الزيارات'}</h2>
         {history.length ? (
           <div className="grid grid--cards">
-            {history.map((appointment) => (
-              <AppointmentCard key={appointment.id} appointment={appointment} />
+            {history.map((visit) => (
+              <article key={visit.id} className="card record">
+                <div className="appointment-card__head">
+                  <h3>{visit.appointment?.doctorName || 'زيارة مكتملة'}</h3>
+                  <span className="muted">{formatArabicDate(visit.visitDate)}</span>
+                </div>
+                {visit.appointment?.bookingNumber && (
+                  <p className="muted">
+                    رقم الحجز: <span className="code">{visit.appointment.bookingNumber}</span>
+                  </p>
+                )}
+                <dl className="record__list">
+                  <div>
+                    <dt>التشخيص</dt>
+                    <dd>
+                      {visit.diagnoses?.length
+                        ? visit.diagnoses.map((diagnosis) => diagnosis.name).join('، ')
+                        : 'لا يوجد'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>الأدوية</dt>
+                    <dd>
+                      {visit.prescriptions?.length ? (
+                        <ul>
+                          {visit.prescriptions.map((prescription) => (
+                            <li key={prescription.id ?? prescription.medication}>
+                              {prescription.medication}
+                              {prescription.dose ? ` — ${prescription.dose}` : ''}
+                              {prescription.frequency ? ` (${prescription.frequency})` : ''}
+                              {prescription.duration ? ` — ${prescription.duration}` : ''}
+                              {prescription.instructions ? ` — ${prescription.instructions}` : ''}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        'لا توجد'
+                      )}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>ملاحظات سريرية</dt>
+                    <dd>{visit.clinicalNotes || 'لا توجد'}</dd>
+                  </div>
+                </dl>
+              </article>
             ))}
           </div>
         ) : (
-          <p>{t('لا يوجد سجل زيارات.', 'No visit history.')}</p>
+          <p>{'لا يوجد سجل زيارات.'}</p>
         )}
       </section>
     </div>

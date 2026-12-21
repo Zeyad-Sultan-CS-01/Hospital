@@ -13,7 +13,7 @@ import {
 const registration = {
   fullName: 'ليلى اختبار',
   email: 'LAYLA@example.com',
-  phone: '+966 501234567',
+  phone: '01012345678',
   password: 'ShifaaPass123',
   confirmPassword: 'ShifaaPass123',
 };
@@ -25,6 +25,15 @@ afterEach(() => {
 });
 
 describe('authService registration and login', () => {
+  it('rejects login when the session cannot be persisted', async () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota');
+    });
+    await expect(
+      loginUser({ role: ROLES.PATIENT, username: 'patient', password: 'patient123' }),
+    ).rejects.toThrow('تعذّر تسجيل الدخول');
+    setItem.mockRestore();
+  });
   it('registers a patient and stores a salted password verifier instead of plaintext', async () => {
     const session = await registerUser({ ...registration, role: ROLES.DOCTOR });
     const stored = JSON.parse(localStorage.getItem('hospital.auth.registered-users'))[0];

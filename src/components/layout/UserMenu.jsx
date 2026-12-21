@@ -24,6 +24,7 @@ const WORKSPACE_PATH = {
  * }} props
  */
 export default function UserMenu({ user, role, onLogout }) {
+  const roleLabel = ROLE_LABELS[role] ?? 'حساب';
   const [open, setOpen] = useState(false);
   const containerRef = useRef(null);
   useDismiss({ open, onClose: () => setOpen(false), ref: containerRef });
@@ -51,10 +52,8 @@ export default function UserMenu({ user, role, onLogout }) {
           onClick={() => setOpen((value) => !value)}
         >
           <span className="menu__trigger-text">
-            <span className="menu__trigger-name">
-              {user.name?.trim() || ROLE_LABELS[role] || 'الحساب'}
-            </span>
-            <span className="menu__trigger-role">{ROLE_LABELS[role]}</span>
+            <span className="menu__trigger-name">{user.name?.trim() || roleLabel || 'الحساب'}</span>
+            <span className="menu__trigger-role">{roleLabel}</span>
           </span>
           <Icon name="chevron" />
         </button>
@@ -72,7 +71,7 @@ export default function UserMenu({ user, role, onLogout }) {
             />
             <div>
               <p className="menu__name">{user.name}</p>
-              <p className="menu__role muted">{ROLE_LABELS[role]}</p>
+              <p className="menu__role muted">{roleLabel}</p>
             </div>
           </div>
 

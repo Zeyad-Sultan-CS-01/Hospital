@@ -5,7 +5,7 @@ import Icon from '../ui/Icon.jsx';
 import ShifaaLogoMark from '../ui/ShifaaLogoMark.jsx';
 import NotificationsMenu from './NotificationsMenu.jsx';
 import UserMenu from './UserMenu.jsx';
-import { AUTH_THEME_STORAGE_KEY } from '../../hooks/useAuthPreferences.js';
+import { AUTH_THEME_STORAGE_KEY } from '../../hooks/useThemePreference.js';
 import { storage } from '../../utils/storage.js';
 
 /**

@@ -18,7 +18,7 @@ export default function SpecialtyCard({ specialty }) {
       {typeof specialty.doctorCount === 'number' && (
         <span className="specialty-card__count">
           <Icon name="users" size={16} />
-          {specialty.doctorCount} أطباء
+          {specialty.doctorCount} طبيب
         </span>
       )}
     </Link>

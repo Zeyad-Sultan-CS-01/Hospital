@@ -20,6 +20,7 @@ export default function DoctorCard({ doctor, specialtyName }) {
         <Avatar
           name={doctor.name}
           src={doctor.photoUrl}
+          doctorId={doctor.id}
           fallbackSrc="/doctor-placeholder.svg"
           size={640}
           className="doctor-card__image"
@@ -48,7 +49,7 @@ export default function DoctorCard({ doctor, specialtyName }) {
       </p>
 
       {doctor.consultationFee != null && (
-        <p className="doctor-card__fee">رسوم الكشف: {doctor.consultationFee} ر.س</p>
+        <p className="doctor-card__fee">رسوم الكشف: {doctor.consultationFee} ج.م</p>
       )}
 
       <div className="doctor-card__actions">

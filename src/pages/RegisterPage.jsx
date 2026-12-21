@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { ROLES } from '../models/enums.js';
 import { useAuth } from '../hooks/useAuth.js';
-import { useAuthPreferences } from '../hooks/useAuthPreferences.js';
+import { useThemePreference } from '../hooks/useThemePreference.js';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 import { useToast } from '../hooks/useToast.js';
 import { roleHomePath } from '../utils/labels.js';
+import { isValidEgyptianMobile, EGYPTIAN_MOBILE_ERROR } from '../utils/phone.js';
 import AuthPageOptions from '../components/auth/AuthPageOptions.jsx';
 import BrandStoryPanel from '../components/auth/BrandStoryPanel.jsx';
 import PasswordField from '../components/auth/PasswordField.jsx';
@@ -46,7 +47,7 @@ const COPY = {
     login: 'العودة إلى تسجيل الدخول',
     required_fields: 'يرجى تعبئة جميع الحقول المطلوبة.',
     invalid_email: 'يرجى إدخال بريد إلكتروني صحيح.',
-    invalid_phone: 'يرجى إدخال رقم هاتف صحيح.',
+    invalid_phone: EGYPTIAN_MOBILE_ERROR,
     weak_password: 'يجب أن تتكون كلمة المرور من 8 أحرف على الأقل وتتضمن حرفًا ورقمًا.',
     password_mismatch: 'كلمتا المرور غير متطابقتين.',
     email_exists: 'يوجد حساب مسجل بهذا البريد الإلكتروني.',
@@ -56,50 +57,6 @@ const COPY = {
     privacy:
       'حسابات العرض محفوظة في هذا المتصفح فقط. لا تُزامن بين الأجهزة ولا تستخدم بيانات طبية حقيقية.',
   },
-  en: {
-    eyebrow: 'WELCOME TO SHIFAA',
-    title: 'Create Your Account',
-    description: 'Join Shifaa and manage your healthcare appointments with ease.',
-    visualTitle: 'Your Health Journey Starts Here',
-    visualDescription:
-      'Create your personal account and enjoy a simpler, more connected healthcare experience.',
-    features: [
-      { icon: 'calendar', label: 'Easy appointment booking' },
-      { icon: 'file', label: 'Access to your healthcare information' },
-      { icon: 'user', label: 'A personalized patient experience' },
-    ],
-    trust: 'Your privacy matters',
-    brand: 'Shifaa Healthcare',
-    fullNamePlaceholder: 'Enter your full name',
-    emailPlaceholder: 'name@example.com',
-    phonePlaceholder: 'Enter your phone number',
-    name: 'Full name',
-    email: 'Email address',
-    phone: 'Phone number',
-    password: 'Password',
-    confirm: 'Confirm password',
-    passwordHint: 'At least 8 characters, including a letter and a number.',
-    strengthLabel: 'Password strength',
-    strength: ['Weak', 'Medium', 'Strong'],
-    showPasswords: 'Show passwords',
-    hidePasswords: 'Hide passwords',
-    submit: 'Create account',
-    loading: 'Creating account…',
-    haveAccount: 'Already have an account?',
-    login: 'Back to sign in',
-    required_fields: 'Please complete all required fields.',
-    invalid_email: 'Enter a valid email address.',
-    invalid_phone: 'Enter a valid phone number.',
-    weak_password: 'Use at least 8 characters, including a letter and a number.',
-    password_mismatch: 'The passwords do not match.',
-    email_exists: 'An account with this email already exists.',
-    storage_unavailable: 'Could not save the account. Enable browser storage and try again.',
-    crypto_unavailable:
-      'Account creation needs a modern browser with password cryptography support.',
-    success: 'Account created. You are now signed in.',
-    privacy:
-      'Demo accounts stay in this browser only. They do not sync between devices. Do not enter real medical data.',
-  },
 };
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -107,7 +64,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export default function RegisterPage() {
   const { register, isAuthenticated, role, status } = useAuth();
   const { toast } = useToast();
-  const { language, setLanguage, theme, setTheme } = useAuthPreferences();
+  const { theme, setTheme } = useThemePreference();
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [errors, setErrors] = useState({});
@@ -119,7 +76,7 @@ export default function RegisterPage() {
     password: '',
     confirmPassword: '',
   });
-  const copy = COPY[language];
+  const copy = COPY.ar;
   const passwordHasBasics =
     form.password.length >= 8 && /\p{L}/u.test(form.password) && /\d/.test(form.password);
   const passwordHasVariety =
@@ -130,7 +87,7 @@ export default function RegisterPage() {
       ? 2
       : 1;
 
-  useDocumentTitle(language === 'en' ? 'Create Your Patient Account' : 'إنشاء حساب مريض');
+  useDocumentTitle('إنشاء حساب مريض');
 
   if (isAuthenticated) return <Navigate to={roleHomePath(role)} replace />;
 
@@ -144,8 +101,7 @@ export default function RegisterPage() {
     const next = {};
     if (!form.fullName.trim()) next.fullName = copy.required_fields;
     if (!EMAIL_PATTERN.test(form.email.trim())) next.email = copy.invalid_email;
-    const digits = form.phone.replace(/\D/g, '');
-    if (digits.length < 7 || digits.length > 15) next.phone = copy.invalid_phone;
+    if (!isValidEgyptianMobile(form.phone)) next.phone = copy.invalid_phone;
     if (form.password.length < 8 || !/\p{L}/u.test(form.password) || !/\d/.test(form.password)) {
       next.password = copy.weak_password;
     }
@@ -170,21 +126,8 @@ export default function RegisterPage() {
   };
 
   return (
-    <div
-      className="auth-page auth-register-page"
-      data-theme={theme}
-      dir={language === 'ar' ? 'rtl' : 'ltr'}
-    >
-      <AuthPageOptions
-        language={language}
-        onLanguageChange={(nextLanguage) => {
-          setLanguage(nextLanguage);
-          setErrors({});
-          setSubmitError('');
-        }}
-        theme={theme}
-        onThemeChange={setTheme}
-      />
+    <div className="auth-page auth-register-page" data-theme={theme} dir="rtl">
+      <AuthPageOptions theme={theme} onThemeChange={setTheme} />
       <section className="auth-register-layout" aria-label={copy.brand}>
         <BrandStoryPanel
           brand={copy.brand}

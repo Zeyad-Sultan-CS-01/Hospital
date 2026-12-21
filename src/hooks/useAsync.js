@@ -13,27 +13,37 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  */
 export function useAsync(asyncFn, key = '') {
   const fnRef = useRef(asyncFn);
+  const requestIdRef = useRef(0);
   fnRef.current = asyncFn;
 
   const [state, setState] = useState({ status: 'loading', data: null, error: null });
 
   const run = useCallback(() => {
-    let cancelled = false;
+    const requestId = ++requestIdRef.current;
     setState((prev) => ({ status: 'loading', data: prev.data, error: null }));
     Promise.resolve()
       .then(() => fnRef.current())
       .then((data) => {
-        if (!cancelled) setState({ status: 'success', data, error: null });
+        if (requestId === requestIdRef.current) setState({ status: 'success', data, error: null });
       })
       .catch((error) => {
-        if (!cancelled) setState({ status: 'error', data: null, error });
+        if (requestId === requestIdRef.current) setState({ status: 'error', data: null, error });
       });
-    return () => {
-      cancelled = true;
-    };
   }, []);
 
   useEffect(() => run(), [key, run]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    window.addEventListener('shifaa:appointments-change', run);
+    return () => window.removeEventListener('shifaa:appointments-change', run);
+  }, [run]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    window.addEventListener('shifaa:visits-change', run);
+    return () => window.removeEventListener('shifaa:visits-change', run);
+  }, [run]);
 
   return { status: state.status, data: state.data, error: state.error, reload: run };
 }

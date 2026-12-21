@@ -42,7 +42,7 @@ describe('authentication pages', () => {
 
     await user.type(screen.getByLabelText('الاسم الكامل'), 'مستخدم جديد');
     await user.type(screen.getByLabelText('البريد الإلكتروني'), 'new.patient@example.test');
-    await user.type(screen.getByLabelText('رقم الهاتف'), '0501234567');
+    await user.type(screen.getByLabelText('رقم الهاتف'), '01012345678');
     await user.type(screen.getByLabelText('كلمة المرور'), 'ShifaaPass123');
     await user.type(screen.getByLabelText('تأكيد كلمة المرور'), 'ShifaaPass123');
     await user.click(screen.getByRole('button', { name: 'إنشاء الحساب' }));
@@ -57,40 +57,29 @@ describe('authentication pages', () => {
     ]);
   });
 
-  it('supports English LTR and the dark theme, and validates the form', async () => {
+  it('keeps Arabic RTL, supports the dark theme, and validates the form', async () => {
     const user = userEvent.setup();
     renderAuthRoutes();
 
-    await user.click(screen.getByRole('button', { name: 'التبديل إلى الإنجليزية' }));
-    expect(document.documentElement.dir).toBe('ltr');
-    expect(screen.getByRole('button', { name: 'Switch to Arabic' })).toHaveTextContent('E');
-    expect(screen.getByRole('heading', { name: 'Create Your Account' })).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Switch to Arabic' }));
     expect(document.documentElement.dir).toBe('rtl');
-    expect(screen.getByRole('button', { name: 'التبديل إلى الإنجليزية' })).toHaveTextContent('ع');
-    await user.click(screen.getByRole('button', { name: 'التبديل إلى الإنجليزية' }));
-    expect(document.documentElement.dir).toBe('ltr');
-
-    await user.click(screen.getByRole('button', { name: 'Switch to dark mode' }));
+    expect(screen.getByRole('heading', { name: 'أنشئ حسابك' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'التبديل إلى الوضع الداكن' }));
     expect(document.querySelector('.auth-page')).toHaveAttribute('data-theme', 'dark');
-    const lightModeButton = screen.getByRole('button', { name: 'Switch to light mode' });
-    expect(lightModeButton).toHaveAttribute('title', 'Switch to light mode');
+    const lightModeButton = screen.getByRole('button', { name: 'التبديل إلى الوضع الفاتح' });
+    expect(lightModeButton).toHaveAttribute('title', 'التبديل إلى الوضع الفاتح');
     expect(lightModeButton).toHaveAttribute('aria-pressed', 'true');
     expect(lightModeButton.querySelector('svg circle')).toBeTruthy();
 
-    expect(
-      screen.getByRole('heading', { name: 'Your Health Journey Starts Here' }),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Easy appointment booking')).toBeInTheDocument();
-    expect(screen.getByRole('progressbar', { name: 'Password strength' })).toHaveAttribute(
+    expect(screen.getByRole('heading', { name: 'رحلتك الصحية تبدأ من هنا' })).toBeInTheDocument();
+    expect(screen.getByText('حجز المواعيد بسهولة')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: 'قوة كلمة المرور' })).toHaveAttribute(
       'aria-valuetext',
-      'Weak',
+      'ضعيفة',
     );
-    await user.click(screen.getByRole('button', { name: 'Create account' }));
-    expect(await screen.findByText('Enter a valid email address.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'إنشاء الحساب' }));
+    expect(await screen.findByText('يرجى إدخال بريد إلكتروني صحيح.')).toBeInTheDocument();
     expect(
-      screen.getByText('Use at least 8 characters, including a letter and a number.'),
+      screen.getByText('يجب أن تتكون كلمة المرور من 8 أحرف على الأقل وتتضمن حرفًا ورقمًا.'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
   });
@@ -119,7 +108,7 @@ describe('authentication pages', () => {
     await user.click(screen.getByRole('button', { name: 'إنشاء الحساب' }));
 
     expect(await screen.findByText('يرجى إدخال بريد إلكتروني صحيح.')).toBeInTheDocument();
-    expect(screen.getByText('يرجى إدخال رقم هاتف صحيح.')).toBeInTheDocument();
+    expect(screen.getByText('أدخل رقم موبايل مصري صحيح من 11 رقم')).toBeInTheDocument();
     expect(screen.getByText('كلمتا المرور غير متطابقتين.')).toBeInTheDocument();
   });
 
@@ -128,7 +117,7 @@ describe('authentication pages', () => {
     await registerUser({
       fullName: 'مريض موجود',
       email: 'existing@example.test',
-      phone: '0501234567',
+      phone: '01012345678',
       password: 'ShifaaPass123',
       confirmPassword: 'ShifaaPass123',
     });
@@ -137,7 +126,7 @@ describe('authentication pages', () => {
 
     await user.type(screen.getByLabelText('الاسم الكامل'), 'مريض آخر');
     await user.type(screen.getByLabelText('البريد الإلكتروني'), 'EXISTING@example.test');
-    await user.type(screen.getByLabelText('رقم الهاتف'), '0507654321');
+    await user.type(screen.getByLabelText('رقم الهاتف'), '01076543210');
     await user.type(screen.getByLabelText('كلمة المرور'), 'ShifaaPass123');
     await user.type(screen.getByLabelText('تأكيد كلمة المرور'), 'ShifaaPass123');
     await user.click(screen.getByRole('button', { name: 'إنشاء الحساب' }));

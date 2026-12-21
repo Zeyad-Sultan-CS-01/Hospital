@@ -1,6 +1,7 @@
 import { ROLES, ROLE_VALUES } from '../models/enums.js';
 import { generateId } from '../utils/id.js';
 import { storage } from '../utils/storage.js';
+import { isValidEgyptianMobile, EGYPTIAN_MOBILE_ERROR } from '../utils/phone.js';
 
 export const AUTH_SESSION_STORAGE_KEY = 'hospital.auth.session';
 const REGISTERED_USERS_STORAGE_KEY = 'hospital.auth.registered-users';
@@ -135,7 +136,9 @@ function saveSession(user) {
     user: { ...user, token: generateId('demo-token') },
     expiresAt: Date.now() + SESSION_TTL_MS,
   };
-  storage.set(AUTH_SESSION_STORAGE_KEY, JSON.stringify(session));
+  if (!storage.set(AUTH_SESSION_STORAGE_KEY, JSON.stringify(session))) {
+    fail('storage_unavailable', 'تعذّر تسجيل الدخول لأن التخزين المحلي غير متاح. حاول مجددًا.');
+  }
   return session;
 }
 
@@ -152,9 +155,8 @@ export async function registerUser({ fullName, name, email, phone, password, con
     fail('required_fields', 'يرجى تعبئة جميع الحقول المطلوبة.');
   }
   if (!isValidEmail(normalizedEmail)) fail('invalid_email', 'يرجى إدخال بريد إلكتروني صحيح.');
-  const digits = normalizedPhone.replace(/\D/g, '');
-  if (digits.length < 7 || digits.length > 15) {
-    fail('invalid_phone', 'يرجى إدخال رقم هاتف صحيح.');
+  if (!isValidEgyptianMobile(normalizedPhone)) {
+    fail('invalid_phone', EGYPTIAN_MOBILE_ERROR);
   }
   if (password.length < 8 || !/\p{L}/u.test(password) || !/\d/.test(password)) {
     fail('weak_password', 'يجب أن تتكون كلمة المرور من 8 أحرف على الأقل وتتضمن حرفًا ورقمًا.');

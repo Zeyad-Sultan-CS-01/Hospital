@@ -20,7 +20,7 @@ describe('RoleRoute', () => {
     await registerUser({
       fullName: 'مريض جديد',
       email: 'patient@example.test',
-      phone: '0501234567',
+      phone: '01123456789',
       password: 'ShifaaPass123',
       confirmPassword: 'ShifaaPass123',
     });
@@ -90,5 +90,79 @@ describe('RoleRoute', () => {
       </AuthProvider>,
     );
     expect(await screen.findByText('Doctor dashboard')).toBeInTheDocument();
+  });
+
+  it('allows reception through its role guard', async () => {
+    await loginUser({ role: ROLES.RECEPTION, username: 'reception', password: 'reception123' });
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/reception']}>
+          <Routes>
+            <Route
+              path="/reception"
+              element={
+                <RoleRoute roles={[ROLES.RECEPTION]}>
+                  <p>Reception dashboard</p>
+                </RoleRoute>
+              }
+            />
+            <Route path="/dashboard" element={<p>لوحة المريض</p>} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>,
+    );
+    expect(await screen.findByText('Reception dashboard')).toBeInTheDocument();
+  });
+
+  it.each([
+    [ROLES.PATIENT, 'patient', 'patient123'],
+    [ROLES.DOCTOR, 'doctor', 'doctor123'],
+  ])('blocks %s accounts from the appointment scanner', async (role, username, password) => {
+    await loginUser({ role, username, password });
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/reception/scan']}>
+          <Routes>
+            <Route
+              path="/reception/scan"
+              element={
+                <RoleRoute roles={[ROLES.RECEPTION]}>
+                  <p>Reception appointment scanner</p>
+                </RoleRoute>
+              }
+            />
+            <Route path="/dashboard" element={<p>Patient dashboard</p>} />
+            <Route path="/doctor" element={<p>Doctor dashboard</p>} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>,
+    );
+
+    expect(
+      await screen.findByText(role === ROLES.DOCTOR ? 'Doctor dashboard' : 'Patient dashboard'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Reception appointment scanner')).not.toBeInTheDocument();
+  });
+
+  it('allows reception accounts to access the appointment scanner route', async () => {
+    await loginUser({ role: ROLES.RECEPTION, username: 'reception', password: 'reception123' });
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/reception/scan']}>
+          <Routes>
+            <Route
+              path="/reception/scan"
+              element={
+                <RoleRoute roles={[ROLES.RECEPTION]}>
+                  <p>Reception appointment scanner</p>
+                </RoleRoute>
+              }
+            />
+            <Route path="/dashboard" element={<p>Patient dashboard</p>} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>,
+    );
+    expect(await screen.findByText('Reception appointment scanner')).toBeInTheDocument();
   });
 });

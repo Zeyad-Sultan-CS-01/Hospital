@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { ROLES } from '../models/enums.js';
 import { useAuth } from '../hooks/useAuth.js';
-import { useAuthPreferences } from '../hooks/useAuthPreferences.js';
+import { useThemePreference } from '../hooks/useThemePreference.js';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 import { ROLE_LABELS, roleHomePath } from '../utils/labels.js';
 import { DEMO_CREDENTIALS } from '../services/authService.js';
@@ -47,58 +47,19 @@ const COPY = {
     demoTitle: 'استكشف شفاء بالحساب التجريبي',
     demoDescription: 'تُستخدم هذه الحسابات للعرض فقط، ويمكنك تعديل بيانات الدخول.',
   },
-  en: {
-    title: 'Sign in',
-    description: 'Sign in to your account or use one of the demo accounts.',
-    role: 'Account type',
-    username: 'Username or email address',
-    email: 'Email address or username',
-    password: 'Password',
-    showPassword: 'Show password',
-    hidePassword: 'Hide password',
-    submit: 'Sign in',
-    loading: 'Signing in…',
-    demo: 'Fill demo credentials',
-    demoFilled: 'Demo credentials filled. You can edit them before signing in.',
-    patientNote: 'Use the demo patient account or the email address of a registered patient.',
-    doctorNote: 'Doctor access uses a predefined demo account only.',
-    receptionNote: 'Reception access uses a predefined demo account only.',
-    noAccount: 'New to Shifaa?',
-    register: 'Create Patient Account',
-    invalid_credentials: 'The username, email, or password is incorrect.',
-    crypto_unavailable: 'Password verification is unavailable in this browser.',
-    welcome: 'Welcome back',
-    brand: 'Shifaa Healthcare',
-    visualEyebrow: 'Care, closer to you',
-    visualTitle: 'Your Health, Our Priority.',
-    visualDescription:
-      'A simpler healthcare experience starts with care that is clear and connected.',
-    features: [
-      { icon: 'calendar', label: 'Appointments and care in one place' },
-      { icon: 'users', label: 'A more connected care team' },
-      { icon: 'checkCircle', label: 'Clear, simple booking steps' },
-    ],
-    demoTitle: 'Explore Shifaa with a demo account',
-    demoDescription: 'Demo accounts are for presentation only. You can edit the sign-in details.',
-  },
-};
-
-const ROLE_NAMES = {
-  ar: ROLE_LABELS,
-  en: { patient: 'Patient', reception: 'Receptionist', doctor: 'Doctor' },
 };
 
 export default function LoginPage() {
   const { login, isAuthenticated, role, status, error, errorCode } = useAuth();
   const location = useLocation();
-  const { language, setLanguage, theme, setTheme } = useAuthPreferences();
+  const { theme, setTheme } = useThemePreference();
   const [showPassword, setShowPassword] = useState(false);
   const [demoFilled, setDemoFilled] = useState(false);
   const [showAuthError, setShowAuthError] = useState(true);
   const [form, setForm] = useState({ role: ROLES.PATIENT, username: '', password: '' });
-  const copy = COPY[language];
+  const copy = COPY.ar;
 
-  useDocumentTitle(language === 'en' ? 'Sign in' : 'تسجيل الدخول');
+  useDocumentTitle('تسجيل الدخول');
 
   if (isAuthenticated) {
     return <Navigate to={location.state?.from ?? roleHomePath(role)} replace />;
@@ -134,17 +95,8 @@ export default function LoginPage() {
   };
 
   return (
-    <div
-      className="auth-page auth-login-page"
-      data-theme={theme}
-      dir={language === 'ar' ? 'rtl' : 'ltr'}
-    >
-      <AuthPageOptions
-        language={language}
-        onLanguageChange={setLanguage}
-        theme={theme}
-        onThemeChange={setTheme}
-      />
+    <div className="auth-page auth-login-page" data-theme={theme} dir="rtl">
+      <AuthPageOptions theme={theme} onThemeChange={setTheme} />
       <section className="auth-register-layout auth-login-layout" aria-label={copy.brand}>
         <BrandStoryPanel
           brand={copy.brand}
@@ -165,7 +117,7 @@ export default function LoginPage() {
               <p>{copy.description}</p>
             </div>
 
-            <form className="card form auth-card" onSubmit={handleSubmit}>
+            <form className="card form auth-card" onSubmit={handleSubmit} noValidate>
               <fieldset className="field auth-role-field">
                 <legend>{copy.role}</legend>
                 <div className="auth-role-grid">
@@ -192,7 +144,7 @@ export default function LoginPage() {
                           }
                           size={19}
                         />
-                        <span>{ROLE_NAMES[language][option]}</span>
+                        <span>{ROLE_LABELS[option]}</span>
                       </span>
                     </label>
                   ))}
@@ -208,11 +160,7 @@ export default function LoginPage() {
                   autoComplete="username"
                   autoCapitalize="none"
                   spellCheck="false"
-                  placeholder={
-                    language === 'en'
-                      ? 'name@example.com or username'
-                      : 'name@example.com أو اسم المستخدم'
-                  }
+                  placeholder="name@example.com أو اسم المستخدم"
                   value={form.username}
                   onChange={update('username')}
                   required
@@ -269,9 +217,7 @@ export default function LoginPage() {
                 </p>
               )}
               <p className="auth-page__demo-note">
-                {language === 'en'
-                  ? 'Demo only. Do not use a real password or personal medical information.'
-                  : 'للعرض التجريبي فقط. لا تستخدم كلمة مرور حقيقية أو معلومات طبية شخصية.'}
+                للعرض التجريبي فقط. لا تستخدم كلمة مرور حقيقية أو معلومات طبية شخصية.
               </p>
             </form>
           </div>

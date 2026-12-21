@@ -7,7 +7,11 @@ export const ROLE_LABELS = Object.freeze({
 });
 
 export const APPOINTMENT_STATUS_LABELS = Object.freeze({
-  [APPOINTMENT_STATUS.PENDING]: 'منتظر',
+  [APPOINTMENT_STATUS.PENDING]: 'بانتظار التأكيد',
+  [APPOINTMENT_STATUS.CONFIRMED]: 'مؤكد',
+  [APPOINTMENT_STATUS.CHECKED_IN]: 'تم تسجيل الوصول',
+  [APPOINTMENT_STATUS.WAITING]: 'في قائمة الانتظار',
+  [APPOINTMENT_STATUS.IN_CONSULTATION]: 'قيد الكشف',
   [APPOINTMENT_STATUS.COMPLETED]: 'تم الكشف',
   [APPOINTMENT_STATUS.CANCELLED]: 'أُلغي',
 });

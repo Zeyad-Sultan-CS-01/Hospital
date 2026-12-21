@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appointmentsApi, catalogApi } from './mockApi.js';
+import { appointmentsApi, catalogApi, findPatientsByPhone } from './mockApi.js';
 import { filterAppointmentsByRange } from '../utils/appointments.js';
 
 /** Local YYYY-MM-DD for today + offset days (mirrors the mock layer). */
@@ -12,6 +12,62 @@ function isoDate(offsetDays) {
 }
 
 const tomorrow = isoDate(1);
+
+describe('manual patient phone matching', () => {
+  it('finds zero, one, or multiple normalized phone matches', () => {
+    const records = [
+      { id: 'pt_a', name: 'أحمد', phone: '010 1234 5678' },
+      { id: 'pt_b', name: 'ابن أحمد', phone: '+20 10 1234 5678' },
+    ];
+
+    expect(findPatientsByPhone('01234567890', records)).toEqual([]);
+    expect(findPatientsByPhone('٠١٠-١٢٣٤-٥٦٧٨', [records[0]])).toEqual([records[0]]);
+    expect(findPatientsByPhone('00201012345678', records)).toEqual(records);
+  });
+
+  it('uses an explicitly supplied patient ID instead of walk-in matching', async () => {
+    const created = await appointmentsApi.create({
+      patientId: 'pt_1',
+      patientName: 'اختيار صريح',
+      patientPhone: '01012345678',
+      doctorId: 'dr_2',
+      date: tomorrow,
+      time: '09:00',
+    });
+
+    expect(created.patientId).toBe('pt_1');
+  });
+
+  it('creates a distinct walk-in patient with the same phone when createNewPatient is true', async () => {
+    const sharedPhone = '01299887766';
+    const available = await catalogApi.listDoctorAvailability('dr_2', { days: 14 });
+    expect(available.length).toBeGreaterThanOrEqual(2);
+    const [firstSlot, secondSlot] = available;
+    const first = await appointmentsApi.create({
+      patientId: 'walkin',
+      patientName: 'أحمد الأب',
+      patientPhone: sharedPhone,
+      doctorId: 'dr_2',
+      date: firstSlot.date,
+      time: firstSlot.startTime,
+    });
+    const second = await appointmentsApi.create({
+      patientId: 'walkin',
+      createNewPatient: true,
+      patientName: 'محمد الابن',
+      patientPhone: sharedPhone,
+      doctorId: 'dr_2',
+      date: secondSlot.date,
+      time: secondSlot.startTime,
+    });
+
+    expect(second.patientId).not.toBe(first.patientId);
+    const matches = await appointmentsApi.findPatientsByPhone(`+20${sharedPhone.slice(1)}`);
+    expect(matches.map((item) => item.id)).toEqual(
+      expect.arrayContaining([first.patientId, second.patientId]),
+    );
+  });
+});
 
 describe('appointmentsApi.create', () => {
   it('rejects bookings in the past', async () => {
@@ -29,7 +85,7 @@ describe('appointmentsApi.create', () => {
   it('creates an appointment with a booking number', async () => {
     const created = await appointmentsApi.create({
       doctorId: 'dr_2',
-      patientId: 'test_patient',
+      patientId: 'slot_lifecycle_patient_1',
       patientName: 'اختبار',
       date: tomorrow,
       time: '11:00',
@@ -38,19 +94,52 @@ describe('appointmentsApi.create', () => {
     expect(created.bookingNumber).toBeTruthy();
     expect(created.status).toBe('pending');
   });
+
+  it('rejects impossible calendar dates and invalid times at the service boundary', async () => {
+    await expect(
+      appointmentsApi.create({
+        doctorId: 'dr_1',
+        patientId: 'test_patient',
+        patientName: 'اختبار',
+        date: '2026-99-99',
+        time: '09:30',
+      }),
+    ).rejects.toThrow();
+    await expect(
+      appointmentsApi.create({
+        doctorId: 'dr_1',
+        patientId: 'test_patient',
+        patientName: 'اختبار',
+        date: tomorrow,
+        time: '99:99',
+      }),
+    ).rejects.toThrow();
+  });
+
+  it('rejects a time outside the assigned doctor schedule', async () => {
+    await expect(
+      appointmentsApi.create({
+        doctorId: 'dr_1',
+        patientId: 'test_patient',
+        patientName: 'اختبار',
+        date: tomorrow,
+        time: '18:00',
+      }),
+    ).rejects.toThrow('جدول الطبيب');
+  });
 });
 
 describe('doctor catalog presentation assets', () => {
-  it('keeps a stable, distinct portrait and explicit gender for every demo doctor', async () => {
+  it('keeps stable local portraits and explicit gender for every demo doctor', async () => {
     const doctors = await catalogApi.listDoctors();
     const photoUrls = doctors.map((doctor) => doctor.photoUrl);
     const genders = Object.fromEntries(doctors.map((doctor) => [doctor.id, doctor.gender]));
 
     expect(photoUrls).toHaveLength(doctors.length);
-    expect(new Set(photoUrls).size).toBe(doctors.length);
-    expect(photoUrls.every((photoUrl) => photoUrl.startsWith('https://images.unsplash.com/'))).toBe(
-      true,
-    );
+    expect(new Set(photoUrls).size).toBe(9);
+    expect(
+      photoUrls.every((photoUrl) => /^\/images\/doctors\/doctor-\d{2}\.webp$/.test(photoUrl)),
+    ).toBe(true);
     expect(genders).toEqual({
       dr_1: 'male',
       dr_2: 'female',
@@ -63,11 +152,11 @@ describe('doctor catalog presentation assets', () => {
       dr_9: 'female',
       dr_10: 'male',
     });
-    expect(doctors.find((doctor) => doctor.id === 'dr_5').photoUrl).toContain(
-      'photo-1642975967602-653d378f3b5b',
+    expect(doctors.find((doctor) => doctor.id === 'dr_5').photoUrl).toBe(
+      '/images/doctors/doctor-05.webp',
     );
-    expect(doctors.find((doctor) => doctor.id === 'dr_9').photoUrl).toContain(
-      'photo-1673865641073-4479f93a7776',
+    expect(doctors.find((doctor) => doctor.id === 'dr_9').photoUrl).toBe(
+      '/images/doctors/doctor-02.webp',
     );
     const profile = await catalogApi.getDoctorById('dr_1');
     expect(profile.photoUrl).toBe(doctors.find((doctor) => doctor.id === 'dr_1').photoUrl);
@@ -82,7 +171,7 @@ describe('reception appointment date ranges', () => {
       patientId: 'walkin',
       patientName: 'حجز استقبال اليوم',
       date: today,
-      time: '23:57',
+      time: '09:30',
     });
 
     const allAppointments = await appointmentsApi.list();
@@ -105,7 +194,7 @@ describe('reception appointment date ranges', () => {
       patientId: 'walkin',
       patientName: 'حجز استقبال قادم',
       date: tomorrow,
-      time: '23:58',
+      time: '09:30',
     });
 
     const allAppointments = await appointmentsApi.list();
@@ -135,7 +224,7 @@ describe('appointmentsApi.update — schedule integrity', () => {
     await expect(
       appointmentsApi.create({
         doctorId: 'dr_1',
-        patientId: 'test_patient_2',
+        patientId: 'slot_lifecycle_patient_2',
         patientName: 'مريض آخر',
         date: tomorrow,
         time: '09:00',
@@ -159,6 +248,21 @@ describe('appointmentsApi.update — schedule integrity', () => {
 });
 
 describe('appointmentsApi.cancel', () => {
+  it('rejects cancellation when the patient actor does not own the appointment', async () => {
+    const created = await appointmentsApi.create({
+      doctorId: 'dr_3',
+      patientId: 'owner_patient',
+      patientName: 'صاحب الموعد',
+      date: tomorrow,
+      time: '10:30',
+    });
+
+    await expect(
+      appointmentsApi.cancel(created.id, { actorPatientId: 'other_patient' }),
+    ).rejects.toThrow();
+    expect((await appointmentsApi.getById(created.id)).status).toBe('pending');
+  });
+
   it('marks the appointment as cancelled', async () => {
     const created = await appointmentsApi.create({
       doctorId: 'dr_3',
@@ -184,6 +288,45 @@ describe('appointmentsApi.cancel', () => {
   });
 });
 
+describe('appointmentsApi.reassignDoctor', () => {
+  it('rejects reassignment when the target doctor has a conflicting booking', async () => {
+    appointmentsApi.refresh();
+    const [targetSlots, sourceSlots] = await Promise.all([
+      catalogApi.listDoctorAvailability('dr_2'),
+      catalogApi.listDoctorAvailability('dr_1'),
+    ]);
+    const sharedSlot = sourceSlots.find(
+      (slot) =>
+        slot.available &&
+        targetSlots.some(
+          (candidate) =>
+            candidate.available &&
+            candidate.date === slot.date &&
+            candidate.startTime === slot.startTime,
+        ),
+    );
+    expect(sharedSlot).toBeTruthy();
+    const target = await appointmentsApi.create({
+      doctorId: 'dr_2',
+      patientId: 'target_patient',
+      patientName: 'حجز الطبيب الهدف',
+      date: sharedSlot.date,
+      time: sharedSlot.startTime,
+    });
+    const source = await appointmentsApi.create({
+      doctorId: 'dr_1',
+      patientId: 'source_patient',
+      patientName: 'حجز النقل',
+      date: sharedSlot.date,
+      time: sharedSlot.startTime,
+    });
+
+    await expect(appointmentsApi.reassignDoctor(source.id, 'dr_2')).rejects.toThrow('محجوز');
+    expect((await appointmentsApi.getById(source.id)).doctorId).toBe('dr_1');
+    expect(target.doctorId).toBe('dr_2');
+  });
+});
+
 describe('appointmentsApi status transitions', () => {
   it('does not allow a completed appointment to be rescheduled or cancelled', async () => {
     await expect(
@@ -192,8 +335,13 @@ describe('appointmentsApi status transitions', () => {
     await expect(appointmentsApi.cancel('ap_2')).rejects.toThrow();
   });
 
-  it('does not allow a cancelled appointment to be reopened as completed', async () => {
-    await expect(appointmentsApi.update('ap_3', { status: 'completed' })).rejects.toThrow();
+  it('does not allow a cancelled appointment to be reopened and reports Arabic status labels', async () => {
+    await expect(appointmentsApi.update('ap_3', { status: 'confirmed' })).rejects.toThrow(
+      'لا يمكن نقل حالة الموعد من أُلغي إلى مؤكد.',
+    );
+    await expect(appointmentsApi.update('ap_3', { status: 'completed' })).rejects.toThrow(
+      'لا يمكن نقل حالة الموعد من أُلغي إلى تم الكشف.',
+    );
   });
 });
 
@@ -208,7 +356,7 @@ describe('appointmentsApi — reference uniqueness & slot lifecycle', () => {
     });
     const second = await appointmentsApi.create({
       doctorId: 'dr_5',
-      patientId: 'test_patient',
+      patientId: 'test_patient_2',
       patientName: 'مريض ثانٍ',
       date: tomorrow,
       time: '09:30',
@@ -226,7 +374,7 @@ describe('appointmentsApi — reference uniqueness & slot lifecycle', () => {
 
     const created = await appointmentsApi.create({
       doctorId: 'dr_7',
-      patientId: 'test_patient',
+      patientId: 'slot_lifecycle_patient_1',
       patientName: 'مريض الإتاحة',
       date: tomorrow,
       time: '09:00',
@@ -237,7 +385,7 @@ describe('appointmentsApi — reference uniqueness & slot lifecycle', () => {
     await expect(
       appointmentsApi.create({
         doctorId: 'dr_7',
-        patientId: 'test_patient_2',
+        patientId: 'slot_lifecycle_patient_2',
         patientName: 'مريض متعارض',
         date: tomorrow,
         time: '09:00',
@@ -250,11 +398,29 @@ describe('appointmentsApi — reference uniqueness & slot lifecycle', () => {
 
     const rebooked = await appointmentsApi.create({
       doctorId: 'dr_7',
-      patientId: 'test_patient_2',
+      patientId: 'slot_lifecycle_patient_2',
       patientName: 'مريض متعارض',
       date: tomorrow,
       time: '09:00',
     });
     expect(rebooked.status).toBe('pending');
+  });
+
+  it('computes doctorCount from actual doctors for every specialty and searches Arabic variants', async () => {
+    const [specialties, allDoctors] = await Promise.all([
+      catalogApi.listSpecialties(),
+      catalogApi.listDoctors(),
+    ]);
+    for (const specialty of specialties) {
+      const actualCount = allDoctors.filter((doctor) => doctor.specialtyId === specialty.id).length;
+      expect(specialty.doctorCount).toBe(actualCount);
+    }
+    const internal = specialties.find((specialty) => specialty.id === 'sp_internal');
+    expect(internal.doctorCount).toBe(2);
+
+    const cardioResults = await catalogApi.listSpecialties({ search: 'قلب' });
+    expect(cardioResults.map((specialty) => specialty.id)).toContain('sp_cardio');
+    const internalResults = await catalogApi.listSpecialties({ search: 'باطنه' });
+    expect(internalResults.map((specialty) => specialty.id)).toContain('sp_internal');
   });
 });

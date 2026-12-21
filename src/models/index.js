@@ -44,7 +44,7 @@ export * from './enums.js';
  * @property {string} id
  * @property {string} name
  * @property {string} phone
- * @property {number} age
+ * @property {number} [age]
  * @property {string} [bloodType]
  * @property {string} [notes]
  */
@@ -53,6 +53,7 @@ export * from './enums.js';
  * @typedef {Object} Appointment
  * @property {string} id
  * @property {string} bookingNumber  رقم الحجز
+ * @property {string} [appointmentQrReference]  مرجع QR عشوائي وفريد للموعد
  * @property {string} patientId
  * @property {string} patientName
  * @property {string} [patientPhone]
@@ -62,8 +63,39 @@ export * from './enums.js';
  * @property {string} date           بصيغة ISO (YYYY-MM-DD)
  * @property {string} time           بصيغة HH:mm
  * @property {string} [notes]
- * @property {'pending'|'completed'|'cancelled'} status
+ * @property {'pending'|'confirmed'|'checked_in'|'waiting'|'in_consultation'|'completed'|'cancelled'} status
  * @property {string} createdAt
+ * @property {string} [checkedInAt]
+ * @property {string} [completedAt]
+ */
+
+/** @typedef {{ id: string, name: string, code?: string }} VisitDiagnosis */
+
+/**
+ * @typedef {Object} VisitPrescription
+ * @property {string} id
+ * @property {string} medication
+ * @property {string} [dose]
+ * @property {string} [frequency]
+ * @property {string} [duration]
+ * @property {string} [instructions]
+ */
+
+/**
+ * A consultation record is distinct from its appointment. The unique appointmentId
+ * relation is enforced by clinicWorkflow.js.
+ * @typedef {Object} Visit
+ * @property {string} id
+ * @property {string} appointmentId
+ * @property {string} patientId
+ * @property {string} doctorId
+ * @property {string} visitDate
+ * @property {VisitDiagnosis[]} diagnoses
+ * @property {VisitPrescription[]} prescriptions
+ * @property {string} clinicalNotes
+ * @property {'draft'|'completed'} status
+ * @property {string} createdAt
+ * @property {string} updatedAt
  */
 
 /**

@@ -3,7 +3,7 @@ import { formatArabicDate, formatArabicDateShort, maskPhone, todayISO } from './
 
 describe('maskPhone', () => {
   it('masks the middle of a full phone number', () => {
-    expect(maskPhone('0512345678')).toBe('0512***678');
+    expect(maskPhone('01012345678')).toBe('0101***678');
   });
 
   it('leaves short values unchanged', () => {

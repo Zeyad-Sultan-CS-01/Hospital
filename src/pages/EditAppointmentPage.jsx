@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { APPOINTMENT_STATUS } from '../models/enums.js';
 import { appointmentsApi, catalogApi } from '../services/mockApi.js';
 import { useAsync } from '../hooks/useAsync.js';
+import { useAuth } from '../hooks/useAuth.js';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 import { useToast } from '../hooks/useToast.js';
 import AsyncState from '../components/ui/AsyncState.jsx';
@@ -23,12 +24,14 @@ export default function EditAppointmentPage() {
   const { appointmentId } = useParams();
   const navigate = useNavigate();
   const { toast } = useToast();
+  const { user } = useAuth();
+  const patientAccess = user?.role === 'patient' ? { actorPatientId: user.id } : undefined;
 
   useDocumentTitle('تعديل الموعد');
 
   const appointmentQuery = useAsync(
-    () => appointmentsApi.getById(appointmentId),
-    `appointment|${appointmentId}`,
+    () => appointmentsApi.getById(appointmentId, patientAccess),
+    `appointment|${appointmentId}|${user?.id ?? ''}`,
   );
   const doctorId = appointmentQuery.data?.doctorId;
 
@@ -71,7 +74,11 @@ export default function EditAppointmentPage() {
 
     setSubmit({ status: 'loading', error: null });
     try {
-      await appointmentsApi.update(appointmentId, { date: draft.date, time: draft.time });
+      await appointmentsApi.update(
+        appointmentId,
+        { date: draft.date, time: draft.time },
+        patientAccess,
+      );
       toast('تم تحديث الموعد بنجاح.', { tone: 'success' });
       navigate('/appointments', { replace: true });
     } catch (error) {
@@ -83,7 +90,7 @@ export default function EditAppointmentPage() {
   };
 
   const appointment = appointmentQuery.data;
-  const isCancelled = appointment?.status !== APPOINTMENT_STATUS.PENDING;
+  const isPending = appointment?.status === APPOINTMENT_STATUS.PENDING;
 
   return (
     <div className="page page--narrow">
@@ -118,7 +125,7 @@ export default function EditAppointmentPage() {
         )}
       </AsyncState>
 
-      {isCancelled ? (
+      {appointmentQuery.status === 'success' && appointment && !isPending ? (
         <EmptyState
           message="لا يمكن تعديل موعد مكتمل أو ملغى. يمكنك حجز موعد جديد من صفحة الطبيب."
           action={
@@ -127,9 +134,12 @@ export default function EditAppointmentPage() {
             </Link>
           }
         />
-      ) : availabilityQuery.status === 'success' && dates.length === 0 ? (
+      ) : appointmentQuery.status === 'success' &&
+        isPending &&
+        availabilityQuery.status === 'success' &&
+        dates.length === 0 ? (
         <EmptyState message="لا توجد أوقات متاحة لنقل الموعد حاليًا. جرّب لاحقًا." />
-      ) : (
+      ) : appointmentQuery.status === 'success' && isPending ? (
         <form className="card form" onSubmit={handleSubmit} noValidate>
           <Select
             id="edit-date"
@@ -182,7 +192,7 @@ export default function EditAppointmentPage() {
             </Link>
           </div>
         </form>
-      )}
+      ) : null}
     </div>
   );
 }

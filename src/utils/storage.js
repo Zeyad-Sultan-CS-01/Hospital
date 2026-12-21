@@ -47,7 +47,6 @@ export const storage = {
       store.setItem(key, value);
       return true;
     } catch {
-      memoryStore.set(key, value);
       return false;
     }
   },

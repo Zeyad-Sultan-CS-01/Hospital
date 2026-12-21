@@ -9,8 +9,12 @@ import Select from '../components/ui/Select.jsx';
 import LoadingState from '../components/ui/LoadingState.jsx';
 import ErrorState from '../components/ui/ErrorState.jsx';
 import Icon from '../components/ui/Icon.jsx';
+import Avatar from '../components/ui/Avatar.jsx';
 import { formatArabicDate, todayISO } from '../utils/format.js';
+import { isValidEgyptianMobile, normalizePhone, EGYPTIAN_MOBILE_ERROR } from '../utils/phone.js';
 import { groupUpcomingSlotsByDate } from '../utils/slots.js';
+
+const NEW_PATIENT_OPTION = '__new__';
 
 const EMPTY_FORM = {
   patientName: '',
@@ -36,6 +40,11 @@ export default function ReceptionBookingPage() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [errors, setErrors] = useState({});
   const [submit, setSubmit] = useState({ status: 'idle', error: null });
+  const [patientMatch, setPatientMatch] = useState({
+    phone: '',
+    matches: [],
+    selectedId: '',
+  });
 
   const doctorsForSpecialty = useMemo(
     () =>
@@ -61,6 +70,24 @@ export default function ReceptionBookingPage() {
 
   const selectedDoctor = (doctorsQuery.data ?? []).find((doctor) => doctor.id === form.doctorId);
 
+  const lookupPatient = async (phone = form.patientPhone) => {
+    const normalized = normalizePhone(phone);
+    if (!normalized) {
+      setPatientMatch({ phone: '', matches: [], selectedId: '' });
+      return;
+    }
+    try {
+      const matches = await appointmentsApi.findPatientsByPhone(phone);
+      setPatientMatch({
+        phone: normalized,
+        matches,
+        selectedId: '',
+      });
+    } catch {
+      setPatientMatch({ phone: normalized, matches: [], selectedId: '' });
+    }
+  };
+
   const setField = (field) => (event) => {
     setForm((prev) => ({ ...prev, [field]: event.target.value }));
     setErrors((prev) => ({ ...prev, [field]: undefined }));
@@ -70,10 +97,9 @@ export default function ReceptionBookingPage() {
     const next = {};
     if (!form.patientName.trim()) next.patientName = 'يرجى إدخال اسم المريض.';
 
-    const digits = form.patientPhone.replace(/\D/g, '');
-    if (!digits) next.patientPhone = 'يرجى إدخال رقم الهاتف.';
-    else if (digits.length < 9 || digits.length > 10) {
-      next.patientPhone = 'رقم الهاتف غير صحيح (من 9 إلى 10 أرقام).';
+    if (!form.patientPhone.trim()) next.patientPhone = 'يرجى إدخال رقم الهاتف.';
+    else if (!isValidEgyptianMobile(form.patientPhone)) {
+      next.patientPhone = EGYPTIAN_MOBILE_ERROR;
     }
 
     if (!form.doctorId) next.doctorId = 'يرجى اختيار الطبيب.';
@@ -84,6 +110,10 @@ export default function ReceptionBookingPage() {
     return next;
   };
 
+  const normalizedFormPhone = normalizePhone(form.patientPhone);
+  const activeMatches = patientMatch.phone === normalizedFormPhone ? patientMatch.matches : [];
+  const isPatientChoiceRequired = activeMatches.length > 0 && !patientMatch.selectedId;
+
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (submit.status === 'loading') return;
@@ -93,9 +123,32 @@ export default function ReceptionBookingPage() {
     if (Object.keys(nextErrors).length > 0) return;
 
     setSubmit({ status: 'loading', error: null });
+
+    const normalizedPhone = normalizePhone(form.patientPhone);
     try {
+      const hasFreshLookup = patientMatch.phone === normalizedPhone;
+      const matches = hasFreshLookup
+        ? patientMatch.matches
+        : await appointmentsApi.findPatientsByPhone(form.patientPhone);
+      const selectedPatientId = hasFreshLookup ? patientMatch.selectedId : '';
+      if (matches.length > 0 && !selectedPatientId) {
+        setPatientMatch({ phone: normalizedPhone, matches, selectedId: '' });
+        setErrors({
+          patientPhone:
+            matches.length === 1
+              ? 'يرجى تأكيد ما إذا كان نفس المريض أم مريضًا مختلفًا.'
+              : 'يوجد أكثر من مريض بهذا الرقم، اختر المريض أو مريض جديد.',
+        });
+        setSubmit({ status: 'idle', error: null });
+        return;
+      }
+
+      const createNewPatient = selectedPatientId === NEW_PATIENT_OPTION;
+      const resolvedPatientId =
+        createNewPatient || !selectedPatientId ? 'walkin' : selectedPatientId;
       const appointment = await appointmentsApi.create({
-        patientId: 'walkin',
+        patientId: resolvedPatientId,
+        ...(createNewPatient ? { createNewPatient: true } : {}),
         patientName: form.patientName.trim(),
         patientPhone: form.patientPhone.trim(),
         doctorId: form.doctorId,
@@ -105,13 +158,17 @@ export default function ReceptionBookingPage() {
         time: form.time,
         notes: form.notes.trim(),
       });
-      const range = appointment.date > todayISO() ? 'upcoming' : 'today';
-      navigate(`/reception?view=${range}`, {
+      const isFuture = appointment.date > todayISO();
+      navigate(isFuture ? '/reception/archive?tab=upcoming' : '/reception', {
         replace: true,
         state: { createdAppointment: appointment },
       });
     } catch (error) {
       setSubmit({ status: 'error', error });
+      if (error.code === 'AMBIGUOUS_PATIENT_PHONE' && Array.isArray(error.matches)) {
+        setPatientMatch({ phone: normalizedPhone, matches: error.matches, selectedId: '' });
+        return;
+      }
       // The slot may have just been taken — refresh and clear the stale time.
       availabilityQuery.reload();
       setForm((prev) => ({ ...prev, time: '' }));
@@ -163,11 +220,75 @@ export default function ReceptionBookingPage() {
           type="tel"
           inputMode="tel"
           required
-          hint="مثال: 0512345678"
+          hint="مثال: 01012345678"
           value={form.patientPhone}
           error={errors.patientPhone}
-          onChange={setField('patientPhone')}
+          onChange={(event) => {
+            setField('patientPhone')(event);
+            setPatientMatch({ phone: '', matches: [], selectedId: '' });
+          }}
+          onBlur={() => lookupPatient()}
         />
+
+        {activeMatches.length === 1 && (
+          <div className="field" role="group" aria-label="تأكيد المريض المطابق">
+            <p className="muted" role="status">
+              هذا الرقم مسجل باسم {activeMatches[0].name}
+              {normalizePhone(activeMatches[0].phone).slice(-4) &&
+                ` (آخر 4 أرقام: ${normalizePhone(activeMatches[0].phone).slice(-4)})`}
+            </p>
+            {form.patientName.trim() &&
+              form.patientName.trim().toLowerCase() !==
+                activeMatches[0].name.trim().toLowerCase() && (
+                <p className="field__error" role="alert">
+                  تنبيه: الاسم المدخل مختلف عن اسم المريض المطابق بالهاتف.
+                </p>
+              )}
+            <div className="row">
+              <Button
+                type="button"
+                variant={patientMatch.selectedId === activeMatches[0].id ? 'primary' : 'secondary'}
+                aria-pressed={patientMatch.selectedId === activeMatches[0].id}
+                onClick={() => {
+                  setPatientMatch((current) => ({ ...current, selectedId: activeMatches[0].id }));
+                  setErrors((current) => ({ ...current, patientPhone: undefined }));
+                }}
+              >
+                نفس المريض
+              </Button>
+              <Button
+                type="button"
+                variant={patientMatch.selectedId === NEW_PATIENT_OPTION ? 'primary' : 'secondary'}
+                aria-pressed={patientMatch.selectedId === NEW_PATIENT_OPTION}
+                onClick={() => {
+                  setPatientMatch((current) => ({ ...current, selectedId: NEW_PATIENT_OPTION }));
+                  setErrors((current) => ({ ...current, patientPhone: undefined }));
+                }}
+              >
+                مريض مختلف، نفس الرقم
+              </Button>
+            </div>
+          </div>
+        )}
+        {activeMatches.length > 1 && (
+          <Select
+            id="rb-patient-match"
+            label="اختر المريض المطابق"
+            placeholder="اختر مريضًا"
+            value={patientMatch.selectedId}
+            options={[
+              ...activeMatches.map((patient) => ({
+                value: patient.id,
+                label: `${patient.name} — آخر 4 أرقام: ${normalizePhone(patient.phone).slice(-4)}`,
+              })),
+              { value: NEW_PATIENT_OPTION, label: 'مريض جديد' },
+            ]}
+            onChange={(event) => {
+              setPatientMatch((current) => ({ ...current, selectedId: event.target.value }));
+              setErrors((current) => ({ ...current, patientPhone: undefined }));
+            }}
+          />
+        )}
 
         <Select
           id="rb-specialty"
@@ -206,6 +327,26 @@ export default function ReceptionBookingPage() {
           }
         />
 
+        {selectedDoctor && (
+          <div
+            className="reception-selected-doctor"
+            aria-label={`الطبيب المختار: ${selectedDoctor.name}`}
+          >
+            <Avatar
+              name={selectedDoctor.name}
+              src={selectedDoctor.photoUrl}
+              doctorId={selectedDoctor.id}
+              fallbackSrc="/doctor-placeholder.svg"
+              size={48}
+              alt={`صورة الطبيب ${selectedDoctor.name}`}
+            />
+            <div>
+              <strong>{selectedDoctor.name}</strong>
+              <span className="muted">{selectedDoctor.title}</span>
+            </div>
+          </div>
+        )}
+
         <Select
           id="rb-date"
           label="التاريخ"
@@ -241,7 +382,12 @@ export default function ReceptionBookingPage() {
           </p>
         )}
 
-        <Button type="submit" loading={submit.status === 'loading'}>
+        <Button
+          type="submit"
+          aria-label="تسجيل الحجز"
+          loading={submit.status === 'loading'}
+          disabled={isPatientChoiceRequired || submit.status === 'loading'}
+        >
           {submit.status === 'loading' ? 'جارٍ التسجيل…' : 'تسجيل الحجز'}
         </Button>
       </form>

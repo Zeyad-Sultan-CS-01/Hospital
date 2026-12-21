@@ -1,72 +1,154 @@
-# Shifaa Hospital
+# Shifaa — نظام إدارة مواعيد وملفات المستشفى
 
-Arabic-first hospital appointment management demo built with React and Vite. The frontend demonstrates patient registration and sign-in, appointment booking, and role-specific patient, reception, and doctor workflows using fictional data.
+تطبيق واجهة أمامية (Frontend) بالعربية واتجاه RTL لإدارة مواعيد عيادات المستشفى وحالات الاستقبال والزيارات الطبية، مبني بـ React 18 وVite.
+البيانات كلها تجريبية وتخزين محلي في المتصفح، ويعرض التطبيق ثلاثة أدوار: المريض والاستقبال والطبيب مع واجهات ومسارات محمية حسب الدور.
 
-> **Demo only:** This is a frontend-only project. Authentication and records are stored in the browser and are not production security or a substitute for a backend. Do not enter real medical information.
+> **عرض تجريبي فقط:** لا يوجد Backend ولا مصادقة حقيقية. الحسابات والسجلات تُخزَّن في متصفح المستخدم، وهي ليست بديلًا عن خادم آمن. لا تُدخل بيانات مرضى حقيقية.
 
-## Features
+## الأدوار والميزات
 
-- Arabic RTL and English LTR sign-in and patient registration
-- Light and dark themes across public, authentication, and signed-in screens
-- Public healthcare landing page with appointment discovery, specialties, doctors, and booking steps
-- Photo-led clinician cards and profile screens with resilient initials fallbacks
-- Patient-only public registration with email and password validation
-- Salted PBKDF2 password verifiers using the browser Web Crypto API
-- Existing patient, doctor, and reception demo accounts
-- Patient booking, rescheduling, cancellation, and medical record demo screens
-- Reception scheduling, including today, upcoming, and all appointments
-- Doctor daily visit workflow and role-specific route guards
-- Responsive layouts, accessible form feedback, loading and empty states
+الأدوار في الكود (`src/models/enums.js`) هي ثلاثة فقط: `patient` و`reception` و`doctor` (لا يوجد دور إداري/Admin).
 
-## Technology
+### المريض (`patient`)
 
-React 18, React Router, Vite, JavaScript, CSS, Vitest, React Testing Library, ESLint, and Prettier.
+- `/register` تسجيل حساب مريض جديد (تسجيل المرضى فقط) مع تحقق البريد وكلمة المرور ورقم الموبايل المصري.
+- `/dashboard` لوحة التحكم بمواعيد المريض القادمة والمكتملة.
+- `/appointments` «مواعيدي»: عرض المواعيد وإلغاؤها.
+- `/appointments/:appointmentId/edit` إعادة جدولة الموعد.
+- `/record` «ملفي الطبي»: ملاحظات وزيارات ووصفات ومرفقات.
+- `/` و`/specialties/:specialtyId` و`/doctors/:doctorId` تصفح التخصصات والأطباء (متاح للجميع).
+- `/doctors/:doctorId/book` حجز موعد لدى طبيب.
 
-## Requirements and setup
+### الاستقبال (`reception`)
 
-Use Node.js 20.19+ or 22.12+ and npm.
+- `/reception` لوحة الاستقبال: حجوزات اليوم الحالي فقط مع إحصاءات، وتسجيل وصول المريض، وإسناد الطبيب، وتغيير حالة الموعد.
+- `/reception/archive` «الأرشيف»: تبويب «السابقة» (قبل اليوم، قراءة فقط) وتبويب «القادمة» (بعد اليوم مع الإجراءات)، مجمّعة حسب اليوم مع بحث وفلتر تاريخ.
+- `/reception/scan` مسح QR الموعد بالكاميرا أو الإدخال اليدوي وتأكيد وصول المريض.
+- `/reception/book` حجز يدوي لمريض من مكتب الاستقبال.
+
+### الطبيب (`doctor`)
+
+- `/doctor` لوحة الطبيب: مرضى اليوم وقائمة الانتظار والزيارات.
+- `/doctor/visits/:appointmentId` تفاصيل الزيارة: تسجيل التشخيص والوصفات وإنهاء الزيارة.
+
+## التقنيات (من `package.json`)
+
+| الحزمة                           | الإصدار               | الاستخدام                  |
+| -------------------------------- | --------------------- | -------------------------- |
+| `react` / `react-dom`            | `^18.3.1`             | واجهة المستخدم             |
+| `react-router-dom`               | `^7.18.8`             | التوجيه والمسارات المحمية  |
+| `qrcode.react`                   | `^4.2.0`              | توليد رمز QR للمواعيد      |
+| `@zxing/browser`                 | `^0.2.1`              | قراءة QR عبر الكاميرا      |
+| `vite`                           | `^8.4.4`              | أداة البناء وسيرفر التطوير |
+| `@vitejs/plugin-react`           | `^6.3.1`              | إضافة React لـ Vite        |
+| `vitest`                         | `^5.1.2`              | تشغيل الاختبارات           |
+| `@vitest/coverage-v8`            | `^5.1.2`              | تقرير التغطية              |
+| `@testing-library/react`         | `^16.3.3`             | اختبار المكونات            |
+| `@testing-library/jest-dom`      | `^8.0.0`              | مطابقات DOM في الاختبار    |
+| `@testing-library/user-event`    | `^14.6.15`            | محاكاة تفاعل المستخدم      |
+| `jsdom`                          | `^31.3.0`             | بيئة DOM للاختبارات        |
+| `eslint` + `@eslint/js`          | `^9.11.1`             | فحص الكود                  |
+| `eslint-plugin-react` / `-hooks` | `^7.37.1` / `^5.0.0`  | قواعد React                |
+| `eslint-config-prettier`         | `^9.1.0`              | تعطيل تعارضات التنسيق      |
+| `prettier`                       | `^3.3.3`              | تنسيق الكود                |
+| `husky` / `lint-staged`          | `^9.1.6` / `^15.2.10` | خطافات ما قبل الالتزام     |
+| `globals`                        | `^15.10.0`            | متغيرات عامة لـ ESLint     |
+
+## التشغيل
+
+المتطلبات: Node.js `20.19+` أو `22.12+`، وnpm.
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open the local URL printed by Vite. For a production build, run `npm run build`; deploy `dist/` to a static host configured with SPA fallback to `index.html`.
+افتح الرابط المحلي الذي يطبعه Vite. الأوامر المتاحة (من `package.json`):
 
-## Demo login credentials
+| الأمر                   | الوظيفة                          |
+| ----------------------- | -------------------------------- |
+| `npm run dev`           | تشغيل سيرفر التطوير              |
+| `npm run build`         | بناء ملفات `dist/` للإنتاج       |
+| `npm run preview`       | معاينة بناء الإنتاج محليًا        |
+| `npm run test`          | تشغيل اختبارات Vitest مرة واحدة  |
+| `npm run test:watch`    | تشغيل الاختبارات في وضع المراقبة |
+| `npm run test:coverage` | تشغيل الاختبارات مع التغطية      |
+| `npm run lint`          | فحص ESLint                       |
+| `npm run lint:fix`      | فحص ESLint مع الإصلاح            |
+| `npm run format`        | تنسيق الملفات بـ Prettier        |
+| `npm run format:check`  | التحقق من تنسيق Prettier         |
 
-These predefined accounts are public demo credentials and must not be reused for real services.
+## الحسابات التجريبية
 
-| Role      | Username    | Password       |
-| --------- | ----------- | -------------- |
-| Patient   | `patient`   | `patient123`   |
-| Reception | `reception` | `reception123` |
-| Doctor    | `doctor`    | `doctor123`    |
+هذه هي الحسابات المعرّفة فعلًا في الخدمة (`DEMO_USERS` في `src/services/authService.js`)، ولا تُستخدم في خدمات حقيقية:
 
-New registrations can only create patient accounts. Doctor and reception accounts remain predefined demo users.
+| الدور     | اسم المستخدم | كلمة المرور    |
+| --------- | ------------ | -------------- |
+| المريض    | `patient`    | `patient123`   |
+| الاستقبال | `reception`  | `reception123` |
+| الطبيب    | `doctor`     | `doctor123`    |
 
-## Authentication data and limitations
+التسجيل الذاتي ينشئ حسابات المرضى فقط؛ حسابا الاستقبال والطبيب حسابان معرّفان مسبقًا.
 
-Registered demo accounts are stored in browser `localStorage`, separately from the current session. Passwords are not saved as plaintext: a random salt and PBKDF2 SHA-256 verifier are stored instead. Session expiration and logout are handled by the frontend. Browser storage is specific to that browser profile and device; it does not synchronize across devices and can be cleared or edited by the user.
+## هيكل المجلدات
 
-This implementation is for demonstration only. LocalStorage, client-side password derivation, and route guards do not provide secure production authentication or server authorization. A production service needs a backend for account management, authentication, authorization, and durable data storage. Appointment and medical data in the mock service is fictional and held in memory.
+```text
+.
+├─ index.html               # نقطة دخول Vite
+├─ vite.config.js           # إعداد Vite وVitest
+├─ vercel.json              # إعادة توجيه مسارات SPA إلى index.html
+├─ docs/screenshots/        # مجلد لقطات الشاشة (انظر قسم لقطات الشاشة)
+├─ public/                  # أصول ثابتة (شعارات، صور أطباء، صور بديلة)
+└─ src/
+   ├─ App.jsx               # تعريف المسارات وحماية الأدوار
+   ├─ main.jsx              # مزوّدات التطبيق الجذرية
+   ├─ components/           # مكونات مشتركة (ui, layout, appointments, reception, routing, errors, auth, catalog)
+   ├─ context/              # سياقات المصادقة والثيم والتنبيهات
+   ├─ hooks/                # خطافات مخصصة (useAsync, useAuth, ...)
+   ├─ models/               # enums ونماذج المجال
+   ├─ pages/                # صفحات المسارات (patient / reception / doctor / public)
+   ├─ services/             # mockApi وauthService وclinicWorkflow وmedicalRecords
+   ├─ utils/                # أدوات (format, storage, labels, navigation, ...)
+   └─ test/                 # إعداد بيئة الاختبار
+```
 
-## Scripts
+## القيود
 
-| Command                | Purpose                              |
-| ---------------------- | ------------------------------------ |
-| `npm run dev`          | Start the Vite development server    |
-| `npm run build`        | Build deployable static assets       |
-| `npm run preview`      | Preview the production build locally |
-| `npm run lint`         | Run ESLint                           |
-| `npm run format`       | Format project files with Prettier   |
-| `npm run format:check` | Check Prettier formatting            |
-| `npm run test`         | Run the Vitest suite once            |
+- **البيانات في `localStorage` عبر `mockApi`:** المواعيد في `shifaa.clinic.appointments`، والزيارات في `shifaa.clinic.visits`، وجلسة الدخول والحسابات المسجّلة في `hospital.auth.*`، والثيم في `shifaa.auth.theme`. مرفقات السجل الطبي تُخزَّن في IndexedDB.
+- **لا يوجد Backend:** كل الخدمات في `src/services/mockApi.js` وهمية، و`VITE_USE_MOCK` معلوماتي فقط؛ لا يفعّل خادمًا حقيقيًا.
+- **الصلاحيات في المتصفح فقط:** حماية المسارات (`RoleRoute`) وإدارة الجلسة تجري في الواجهة الأمامية، وليست آمنة للإنتاج ولا تُغني عن مصادقة وتفويض من الخادم.
+- **الكاميرا:** مسح QR في `/reception/scan` يعتمد على `navigator.mediaDevices.getUserMedia`، فيحتاج تشغيلًا على `localhost` أو عبر HTTPS، وإلا فاستخدم الإدخال اليدوي.
+- البيانات عبر المتصفح الواحد فقط ولا تتزامن بين الأجهزة، ويمكن للمستخدم مسحها أو تعديلها.
+- كلمات المرور المسجّلة لا تُخزَّن كنص صريح؛ يُخزَّن ملح عشوائي ومُتحقق PBKDF2 SHA-256 (عبر Web Crypto). هذا للعرض فقط وليس تشفيرًا إنتاجيًا.
 
-## Screenshots
+## لقطات الشاشة
 
-Add current screenshots to `.screenshots/` before publishing a portfolio listing.
+أنشئ المجلد `docs/screenshots/` وأضف فيه اللقطات بالأسماء التالية (المجلد غير موجود بعد):
 
-## Demo imagery and content
+| الملف                           | الشاشة                            |
+| ------------------------------- | --------------------------------- |
+| `01-landing-specialties.png`    | الصفحة العامة / التخصصات والأطباء |
+| `02-login.png`                  | تسجيل الدخول                      |
+| `03-patient-dashboard.png`      | لوحة تحكم المريض                  |
+| `04-patient-appointments.png`   | مواعيدي (المريض)                  |
+| `05-patient-medical-record.png` | الملف الطبي (المريض)              |
+| `06-reception-dashboard.png`    | لوحة الاستقبال (حجوزات اليوم)     |
+| `07-reception-archive.png`      | الأرشيف (الاستقبال)               |
+| `08-reception-qr-scan.png`      | مسح QR الموعد (الاستقبال)         |
+| `09-doctor-today.png`           | لوحة الطبيب (مرضى اليوم)          |
+| `10-doctor-visit-details.png`   | تفاصيل الزيارة (الطبيب)           |
+| `11-dark-mode.png`              | الوضع الداكن                      |
 
-Doctor names, profile details, ratings, appointment records, and accounts are fictional demo data. Clinician portraits and landing/authentication photographs are illustrative Unsplash images, not photos of the fictional Shifaa clinicians. The interface labels doctor imagery as demo content and links to the [Unsplash license](https://unsplash.com/license). Images load from Unsplash with constrained widths and quality; the local `/doctor-placeholder.svg` illustration is used if a clinician portrait fails to load. User accounts without portraits retain initials avatars. For offline availability, replace remote image URLs with approved, locally hosted assets.
+## بيانات وصور العرض
+
+أسماء الأطباء والتفاصيل والتقييمات والمواعيد والحسابات بيانات تجريبية وهمية. صور الأطباء ملفات عرض توضيحية محلية داخل `public/images/doctors/`، وليست صورًا حقيقية للأطباء الوهميين، مع صورة بديلة `/doctor-placeholder.svg` عند فشل التحميل. الحسابات بدون صورة تعرض أحرفًا أولية.
+
+## مرفقات السجل الطبي
+
+حقول السجل الطبي تُخزَّن في `localStorage`، أما محتوى المرفقات فيُخزَّن منفصلًا في IndexedDB مرتبطًا بمعرّف حساب المريض. المخزنان محليان في ملف تعريف المتصفح وغير مشفّرين وغير مناسبين لبيانات صحية حقيقية.
+
+## النشر على Vercel
+
+استورد المستودع في Vercel مع إعدادات Vite الافتراضية: أمر البناء `npm run build` ومجلد الإخراج `dist`. الملف `vercel.json` يعيد توجيه كل المسارات إلى `/index.html` حتى يتولى React Router المسارات المتداخلة عند التحديث.
+
+Shifaa عرض تجريبي للواجهة الأمامية فقط، ولا يوفر مصادقة إنتاجية ولا تفويضًا من الخادم ولا تخزينًا آمنًا للبيانات الطبية ولا مزامنة عبر خادم.

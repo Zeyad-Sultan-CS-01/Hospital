@@ -1,80 +1,88 @@
 import { useMemo, useState } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { APPOINTMENT_STATUS, APPOINTMENT_STATUS_VALUES } from '../models/enums.js';
-import { appointmentsApi } from '../services/mockApi.js';
+import { appointmentsApi, catalogApi } from '../services/mockApi.js';
+import { clinicWorkflow } from '../services/clinicWorkflow.js';
 import { useAsync } from '../hooks/useAsync.js';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 import { useDebouncedValue } from '../hooks/useDebouncedValue.js';
-import { formatArabicDate, maskPhone, todayISO } from '../utils/format.js';
+import { formatArabicDate, todayISO } from '../utils/format.js';
 import { APPOINTMENT_STATUS_LABELS } from '../utils/labels.js';
 import PageHeader from '../components/ui/PageHeader.jsx';
 import SectionHeader from '../components/ui/SectionHeader.jsx';
 import StatCard from '../components/ui/StatCard.jsx';
 import SearchInput from '../components/ui/SearchInput.jsx';
 import Select from '../components/ui/Select.jsx';
-import Table from '../components/ui/Table.jsx';
 import StatusBadge from '../components/ui/StatusBadge.jsx';
 import ErrorState from '../components/ui/ErrorState.jsx';
 import DashboardSkeleton from '../components/ui/DashboardSkeleton.jsx';
-import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
 import Icon from '../components/ui/Icon.jsx';
-import { filterAppointmentsByRange } from '../utils/appointments.js';
-
-const APPOINTMENT_RANGES = [
-  { id: 'today', label: 'مواعيد اليوم' },
-  { id: 'upcoming', label: 'المواعيد القادمة' },
-  { id: 'all', label: 'كل المواعيد' },
-];
+import Avatar from '../components/ui/Avatar.jsx';
+import ReceptionAppointmentsPanel from '../components/reception/ReceptionAppointmentsPanel.jsx';
 
 const STATUS_OPTIONS = APPOINTMENT_STATUS_VALUES.map((value) => ({
   value,
   label: APPOINTMENT_STATUS_LABELS[value],
 }));
+const EMPTY_APPOINTMENTS = [];
+
+async function loadReceptionData(date) {
+  const [appointments, doctors] = await Promise.all([
+    appointmentsApi.list(),
+    catalogApi.listDoctors(),
+  ]);
+  const queuePairs = await Promise.all(
+    doctors.map(async (doctor) => [
+      doctor.id,
+      await clinicWorkflow.getWaitingQueue(doctor.id, { date }),
+    ]),
+  );
+  return { appointments, doctors, queues: Object.fromEntries(queuePairs) };
+}
 
 /**
- * Reception workspace: today's counters, the day's appointment table, instant
- * search / status filters and a manual-booking shortcut. Counters double as
- * filters, so every visible control changes what the operator sees.
+ * Reception workspace for the current day: today's counters, the day's
+ * appointment table, instant search / status filters and a manual-booking
+ * shortcut. Past and upcoming bookings live in the archive page.
  */
 export default function ReceptionSchedulePage() {
   useDocumentTitle('لوحة الاستقبال');
   const date = todayISO();
-  const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
-  const requestedRange = searchParams.get('view');
-  const range = APPOINTMENT_RANGES.some((item) => item.id === requestedRange)
-    ? requestedRange
-    : 'today';
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const debounced = useDebouncedValue(search);
 
-  // Load the shared mock store once so every date range is available in this view.
-  const query = useAsync(() => appointmentsApi.list(), `reception-appointments|${date}`);
-  const allAppointments = useMemo(() => query.data ?? [], [query.data]);
-  const appointments = useMemo(() => {
-    const filtered = filterAppointmentsByRange(allAppointments, range, date);
-    if (range === 'today') return filtered;
-    return [...filtered].sort((a, b) => {
-      const dateOrder = a.date.localeCompare(b.date);
-      const timeOrder = a.time.localeCompare(b.time);
-      return range === 'upcoming' ? dateOrder || timeOrder : -(dateOrder || timeOrder);
-    });
-  }, [allAppointments, range, date]);
+  const query = useAsync(() => loadReceptionData(date), `reception-appointments|${date}`);
+  const allAppointments = query.data?.appointments ?? EMPTY_APPOINTMENTS;
+  const doctors = query.data?.doctors ?? [];
+  const queues = query.data?.queues ?? {};
 
-  const counts = useMemo(
+  const todayAppointments = useMemo(
+    () =>
+      allAppointments
+        .filter((item) => item.date === date)
+        .sort((a, b) => a.time.localeCompare(b.time)),
+    [allAppointments, date],
+  );
+  const todayStats = useMemo(
     () => ({
-      total: appointments.length,
-      pending: appointments.filter((item) => item.status === APPOINTMENT_STATUS.PENDING).length,
-      completed: appointments.filter((item) => item.status === APPOINTMENT_STATUS.COMPLETED).length,
-      cancelled: appointments.filter((item) => item.status === APPOINTMENT_STATUS.CANCELLED).length,
+      total: todayAppointments.length,
+      confirmed: todayAppointments.filter((item) => item.status === APPOINTMENT_STATUS.CONFIRMED)
+        .length,
+      checkedIn: todayAppointments.filter((item) => item.status === APPOINTMENT_STATUS.CHECKED_IN)
+        .length,
+      waiting: todayAppointments.filter((item) => item.status === APPOINTMENT_STATUS.WAITING)
+        .length,
+      completed: todayAppointments.filter((item) => item.status === APPOINTMENT_STATUS.COMPLETED)
+        .length,
     }),
-    [appointments],
+    [todayAppointments],
   );
 
   const rows = useMemo(() => {
     const q = debounced.trim().toLowerCase();
-    return appointments.filter((item) => {
+    return todayAppointments.filter((item) => {
       const statusOk = !status || item.status === status;
       const searchOk =
         !q ||
@@ -85,104 +93,24 @@ export default function ReceptionSchedulePage() {
         );
       return statusOk && searchOk;
     });
-  }, [appointments, debounced, status]);
-
-  const [pendingCancel, setPendingCancel] = useState(null);
-  const [busyId, setBusyId] = useState(null);
-  const [actionError, setActionError] = useState(null);
-
-  const runStatusChange = async (id, nextStatus) => {
-    setBusyId(id);
-    setActionError(null);
-    try {
-      if (nextStatus === APPOINTMENT_STATUS.CANCELLED) {
-        await appointmentsApi.cancel(id);
-      } else {
-        await appointmentsApi.update(id, { status: nextStatus });
-      }
-      query.reload();
-    } catch (error) {
-      setActionError(error.message);
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleStatusSelect = (appointment, nextStatus) => {
-    if (nextStatus === appointment.status) return;
-    // Confirm before cancelling; every other transition applies immediately.
-    if (nextStatus === APPOINTMENT_STATUS.CANCELLED) {
-      setPendingCancel({ appointment, nextStatus });
-    } else {
-      runStatusChange(appointment.id, nextStatus);
-    }
-  };
-
-  const confirmCancel = async () => {
-    if (!pendingCancel) return;
-    await runStatusChange(pendingCancel.appointment.id, pendingCancel.nextStatus);
-    setPendingCancel(null);
-  };
-
-  const toggleFilter = (value) => setStatus((current) => (current === value ? '' : value));
-
-  const columns = [
-    {
-      key: 'patient',
-      header: 'المريض',
-      render: (row) => (
-        <div className="cell-stack">
-          <span className="cell-strong">{row.patientName}</span>
-          <span className="muted">
-            حجز <span className="code">{row.bookingNumber}</span>
-          </span>
-        </div>
-      ),
-    },
-    {
-      key: 'phone',
-      header: 'الهاتف',
-      render: (row) => (row.patientPhone ? maskPhone(row.patientPhone) : '—'),
-    },
-    { key: 'doctor', header: 'الطبيب', render: (row) => row.doctorName },
-    ...(range === 'today'
-      ? []
-      : [{ key: 'date', header: 'التاريخ', render: (row) => formatArabicDate(row.date) }]),
-    { key: 'time', header: 'الوقت', render: (row) => row.time },
-    { key: 'status', header: 'الحالة', render: (row) => <StatusBadge status={row.status} /> },
-    {
-      key: 'actions',
-      header: 'تغيير الحالة',
-      align: 'end',
-      render: (row) => (
-        <label className="inline-field">
-          <span className="sr-only">تغيير حالة موعد {row.patientName}</span>
-          <select
-            value={row.status}
-            disabled={busyId === row.id}
-            onChange={(event) => handleStatusSelect(row, event.target.value)}
-          >
-            {STATUS_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      ),
-    },
-  ];
+  }, [todayAppointments, debounced, status]);
 
   return (
-    <div className="page">
+    <div className="page reception-page">
       <PageHeader
         title="لوحة الاستقبال"
-        description={`${formatArabicDate(date)} — إدارة مواعيد اليوم والقادمة ومتابعة الحالات.`}
+        description={`${formatArabicDate(date)} — إدارة الوصول والمواعيد وقوائم انتظار الأطباء.`}
         actions={
-          <Link className="btn btn--primary" to="/reception/book">
-            <Icon name="plus" />
-            حجز يدوي
-          </Link>
+          <>
+            <Link className="btn btn--ghost" to="/reception/archive">
+              <Icon name="archive" />
+              الأرشيف
+            </Link>
+            <Link className="btn btn--primary" to="/reception/book">
+              <Icon name="plus" />
+              حجز يدوي
+            </Link>
+          </>
         }
       />
 
@@ -217,71 +145,74 @@ export default function ReceptionSchedulePage() {
             </section>
           )}
 
-          <div className="schedule-tabs" role="group" aria-label="نطاق المواعيد">
-            {APPOINTMENT_RANGES.map((item) => (
-              <button
-                key={item.id}
-                id={`appointment-range-${item.id}`}
-                type="button"
-                aria-pressed={range === item.id}
-                className={`schedule-tabs__tab ${range === item.id ? 'is-active' : ''}`}
-                onClick={() => setSearchParams({ view: item.id })}
-              >
-                {item.label}
-                <span className="schedule-tabs__count">
-                  {filterAppointmentsByRange(allAppointments, item.id, date).length}
-                </span>
-              </button>
-            ))}
+          <div className="stat-grid">
+            <StatCard label="إجمالي مواعيد اليوم" value={todayStats.total} tone="primary" />
+            <StatCard label="مواعيد مؤكدة" value={todayStats.confirmed} tone="info" />
+            <StatCard label="تم تسجيل الوصول" value={todayStats.checkedIn} tone="primary" />
+            <StatCard label="في الانتظار" value={todayStats.waiting} tone="warning" />
+            <StatCard label="تم الكشف" value={todayStats.completed} tone="success" />
           </div>
 
-          <div className="stat-grid">
-            <StatCard
-              label={
-                range === 'today'
-                  ? 'إجمالي اليوم'
-                  : range === 'upcoming'
-                    ? 'إجمالي القادمة'
-                    : 'إجمالي المواعيد'
-              }
-              value={counts.total}
-              tone="primary"
-              active={status === ''}
-              onClick={() => setStatus('')}
+          <section aria-labelledby="waiting-queue-heading" className="reception-queue-section">
+            <SectionHeader
+              id="waiting-queue-heading"
+              title="قوائم انتظار الأطباء"
+              description="يظهر كل موعد في قائمة الطبيب المسند إليه فقط."
             />
-            <StatCard
-              label="في الانتظار"
-              value={counts.pending}
-              tone="warning"
-              active={status === APPOINTMENT_STATUS.PENDING}
-              onClick={() => toggleFilter(APPOINTMENT_STATUS.PENDING)}
-            />
-            <StatCard
-              label="تم الكشف"
-              value={counts.completed}
-              tone="success"
-              active={status === APPOINTMENT_STATUS.COMPLETED}
-              onClick={() => toggleFilter(APPOINTMENT_STATUS.COMPLETED)}
-            />
-            <StatCard
-              label="ملغاة"
-              value={counts.cancelled}
-              tone="danger"
-              active={status === APPOINTMENT_STATUS.CANCELLED}
-              onClick={() => toggleFilter(APPOINTMENT_STATUS.CANCELLED)}
-            />
-          </div>
+            <div className="reception-queue-grid">
+              {doctors.map((doctor) => {
+                const queue = queues[doctor.id] ?? [];
+                return (
+                  <section
+                    className="card reception-queue"
+                    key={doctor.id}
+                    aria-labelledby={`queue-${doctor.id}`}
+                  >
+                    <div className="reception-queue__doctor">
+                      <Avatar
+                        name={doctor.name}
+                        src={doctor.photoUrl}
+                        doctorId={doctor.id}
+                        fallbackSrc="/doctor-placeholder.svg"
+                        size={40}
+                        alt={`صورة الطبيب ${doctor.name}`}
+                      />
+                      <h3 id={`queue-${doctor.id}`}>{doctor.name}</h3>
+                    </div>
+                    {queue.length ? (
+                      <ol>
+                        {queue.map((item) => (
+                          <li key={item.id}>
+                            <span className="cell-strong">{item.patientName}</span>
+                            <span>
+                              {item.time} · <StatusBadge status={item.status} />
+                            </span>
+                            <span className="muted">
+                              وقت الوصول:{' '}
+                              {item.checkedInAt
+                                ? new Date(item.checkedInAt).toLocaleTimeString('ar-EG-u-nu-latn', {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })
+                                : 'غير مسجل'}
+                            </span>
+                          </li>
+                        ))}
+                      </ol>
+                    ) : (
+                      <p className="muted">لا يوجد مرضى في الانتظار.</p>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          </section>
 
           <section id="reception-appointments-panel" aria-labelledby="reception-schedule-heading">
             <SectionHeader
               id="reception-schedule-heading"
-              title={APPOINTMENT_RANGES.find((item) => item.id === range)?.label}
-              description={`عرض ${rows.length} من أصل ${counts.total} موعد`}
-              actions={
-                <Link className="btn btn--ghost" to="/reception/book">
-                  حجز موعد جديد
-                </Link>
-              }
+              title="حجوزات اليوم"
+              description={`عرض ${rows.length} من أصل ${todayAppointments.length} موعد`}
             />
 
             <div className="card">
@@ -304,40 +235,19 @@ export default function ReceptionSchedulePage() {
               </div>
             </div>
 
-            {actionError && (
-              <p className="error" role="alert">
-                {actionError}
-              </p>
-            )}
-
-            <Table
-              columns={columns}
-              rows={rows}
-              getRowKey={(row) => row.id}
-              caption={APPOINTMENT_RANGES.find((item) => item.id === range)?.label}
+            <ReceptionAppointmentsPanel
+              appointments={rows}
+              doctors={doctors}
               emptyMessage={
-                counts.total === 0
-                  ? range === 'today'
-                    ? 'لا توجد مواعيد مسجّلة اليوم بعد.'
-                    : range === 'upcoming'
-                      ? 'لا توجد مواعيد قادمة مسجّلة.'
-                      : 'لا توجد مواعيد مسجّلة.'
+                todayAppointments.length === 0
+                  ? 'لا توجد حجوزات اليوم'
                   : 'لا توجد مواعيد مطابقة للبحث أو التصفية.'
               }
+              onChanged={query.reload}
             />
           </section>
         </>
       )}
-
-      <ConfirmDialog
-        open={Boolean(pendingCancel)}
-        title="إلغاء الموعد"
-        message={`تأكيد إلغاء موعد ${pendingCancel?.appointment.patientName ?? ''}؟`}
-        confirmLabel="نعم، إلغاء"
-        busy={busyId !== null}
-        onConfirm={confirmCancel}
-        onCancel={() => setPendingCancel(null)}
-      />
     </div>
   );
 }

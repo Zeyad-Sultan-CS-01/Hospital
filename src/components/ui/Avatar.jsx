@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { resolveDoctorPhoto, useDoctorPhoto } from '../../hooks/useDoctorPhoto.js';
 
 /**
  * Shared image avatar with an initials fallback when a remote portrait is
@@ -14,13 +15,19 @@ export default function Avatar({
   className = '',
   alt = '',
   fallbackSrc = '',
+  doctorId = '',
 }) {
   const [failed, setFailed] = useState(false);
+  const [failedFallback, setFailedFallback] = useState(false);
+  const resolvedDoctorPhoto = useDoctorPhoto(doctorId);
+  const imageSrc = doctorId ? resolvedDoctorPhoto : src;
+  const doctorFallback = doctorId ? resolveDoctorPhoto(doctorId) : '';
 
   // A different source deserves a fresh attempt.
   useEffect(() => {
     setFailed(false);
-  }, [src]);
+    setFailedFallback(false);
+  }, [imageSrc]);
 
   const initials = name
     .trim()
@@ -29,17 +36,33 @@ export default function Avatar({
     .map((part) => part.replace(/^د\.?/, '').charAt(0))
     .join('');
 
-  if (src && !failed) {
+  if (imageSrc && !failed) {
     return (
       <img
         className={`avatar ${className}`.trim()}
-        src={src}
+        src={imageSrc}
         alt={alt}
         width={size}
         height={size}
         loading="lazy"
         decoding="async"
+        referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
+      />
+    );
+  }
+
+  if (doctorId && doctorFallback && imageSrc !== doctorFallback && !failedFallback) {
+    return (
+      <img
+        className={`avatar ${className}`.trim()}
+        src={doctorFallback}
+        alt={alt}
+        width={size}
+        height={size}
+        loading="lazy"
+        decoding="async"
+        onError={() => setFailedFallback(true)}
       />
     );
   }
@@ -61,7 +84,7 @@ export default function Avatar({
   return (
     <span
       className={`avatar avatar--fallback ${className}`.trim()}
-      style={{ width: size, height: size }}
+      style={{ inlineSize: size, blockSize: size }}
       aria-hidden="true"
     >
       {initials}

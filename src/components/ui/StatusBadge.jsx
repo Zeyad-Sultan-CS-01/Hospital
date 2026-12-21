@@ -5,6 +5,10 @@ import Badge from './Badge.jsx';
 /** Appointment status -> generic badge tone. */
 const STATUS_TONES = {
   [APPOINTMENT_STATUS.PENDING]: 'warning',
+  [APPOINTMENT_STATUS.CONFIRMED]: 'info',
+  [APPOINTMENT_STATUS.CHECKED_IN]: 'primary',
+  [APPOINTMENT_STATUS.WAITING]: 'warning',
+  [APPOINTMENT_STATUS.IN_CONSULTATION]: 'info',
   [APPOINTMENT_STATUS.COMPLETED]: 'success',
   [APPOINTMENT_STATUS.CANCELLED]: 'danger',
 };

@@ -17,7 +17,9 @@ export default function AppointmentCard({ appointment, showPatient = false, acti
 
       {showPatient && <p className="muted">{appointment.doctorName}</p>}
       {showPatient && appointment.patientPhone && (
-        <p className="muted">الهاتف: {maskPhone(appointment.patientPhone)}</p>
+        <p className="muted">
+          الهاتف: <bdi dir="ltr">{maskPhone(appointment.patientPhone)}</bdi>
+        </p>
       )}
 
       <p>

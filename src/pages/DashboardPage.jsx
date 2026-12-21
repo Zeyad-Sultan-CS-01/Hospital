@@ -1,7 +1,12 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { APPOINTMENT_STATUS } from '../models/enums.js';
-import { appointmentsApi, catalogApi, patientsApi } from '../services/mockApi.js';
+import {
+  ACTIVE_APPOINTMENT_STATUSES,
+  appointmentsApi,
+  catalogApi,
+  patientsApi,
+} from '../services/mockApi.js';
 import { useAsync } from '../hooks/useAsync.js';
 import { useAuth } from '../hooks/useAuth.js';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
@@ -40,7 +45,7 @@ export default function DashboardPage() {
 
   const { upcoming, completed, cancelled, previous } = useMemo(() => {
     const upcomingItems = appointments
-      .filter((item) => item.status === APPOINTMENT_STATUS.PENDING && item.date >= today)
+      .filter((item) => ACTIVE_APPOINTMENT_STATUSES.has(item.status) && item.date >= today)
       .sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
     const completedItems = appointments.filter(
       (item) => item.status === APPOINTMENT_STATUS.COMPLETED,
@@ -49,7 +54,7 @@ export default function DashboardPage() {
       (item) => item.status === APPOINTMENT_STATUS.CANCELLED,
     );
     const previousItems = appointments
-      .filter((item) => item.status !== APPOINTMENT_STATUS.PENDING)
+      .filter((item) => !(ACTIVE_APPOINTMENT_STATUSES.has(item.status) && item.date >= today))
       .sort((a, b) => sortKey(b).localeCompare(sortKey(a)))
       .slice(0, 3);
     return {
@@ -190,7 +195,9 @@ export default function DashboardPage() {
                       </div>
                       <div>
                         <dt>الهاتف</dt>
-                        <dd>{maskPhone(profile.phone)}</dd>
+                        <dd>
+                          <bdi dir="ltr">{maskPhone(profile.phone)}</bdi>
+                        </dd>
                       </div>
                       <div>
                         <dt>العمر</dt>
@@ -216,7 +223,9 @@ export default function DashboardPage() {
                     <dl className="record__list">
                       <div>
                         <dt>فصيلة الدم</dt>
-                        <dd>{profile.bloodType || 'غير محدد'}</dd>
+                        <dd>
+                          <bdi dir="ltr">{profile.bloodType || 'غير محدد'}</bdi>
+                        </dd>
                       </div>
                       <div>
                         <dt>ملاحظات</dt>
@@ -259,7 +268,7 @@ export default function DashboardPage() {
                         <Link className="mini-list__item" to={`/doctors/${doctor.id}`}>
                           <span>{doctor.name}</span>
                           <span className="muted">
-                            {doctor.title} · رسوم الكشف {doctor.consultationFee} ر.س
+                            {doctor.title} · رسوم الكشف {doctor.consultationFee} ج.م
                           </span>
                         </Link>
                       </li>

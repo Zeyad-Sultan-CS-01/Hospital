@@ -2,10 +2,12 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { APPOINTMENT_STATUS } from '../models/enums.js';
 import { appointmentsApi, catalogApi } from '../services/mockApi.js';
+import { clinicWorkflow } from '../services/clinicWorkflow.js';
 import { useAsync } from '../hooks/useAsync.js';
 import { useAuth } from '../hooks/useAuth.js';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 import { formatArabicDate, formatArabicDateShort, maskPhone, todayISO } from '../utils/format.js';
+import { buildDoctorPatientSummaries } from '../utils/doctorPatients.js';
 import PageHeader from '../components/ui/PageHeader.jsx';
 import SectionHeader from '../components/ui/SectionHeader.jsx';
 import StatCard from '../components/ui/StatCard.jsx';
@@ -20,10 +22,17 @@ import Avatar from '../components/ui/Avatar.jsx';
 /** Chronological sort key ("date time") for stable ordering. */
 const sortKey = (appointment) => `${appointment.date} ${appointment.time}`;
 
+// eslint-disable-next-line react-refresh/only-export-components
+export function getDoctorTodayAppointments(appointments, today = todayISO()) {
+  return appointments
+    .filter((item) => item.date === today && item.status !== APPOINTMENT_STATUS.CANCELLED)
+    .sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
+}
+
 /**
  * Doctor workspace: a personal overview of the doctor's own schedule — today's
  * patients, waiting / completed counters, upcoming appointments, the patient
- * list and one-tap visit completion. Queries are scoped to `user.id`.
+ * list and consultation workflow. Queries are scoped to `user.id`.
  */
 export default function DoctorTodayPage() {
   const { user } = useAuth();
@@ -31,58 +40,38 @@ export default function DoctorTodayPage() {
   const today = todayISO();
 
   const query = useAsync(() => appointmentsApi.list({ doctorId: user.id }), `doctor|${user.id}`);
+  const visitsQuery = useAsync(
+    () => clinicWorkflow.getVisitsByDoctorId(user.id, user.id),
+    `doctor-visits|${user.id}`,
+  );
   const doctorProfileQuery = useAsync(
     () => catalogApi.getDoctorById(user.id),
     `doctor-profile|${user.id}`,
   );
   const appointments = useMemo(() => query.data ?? [], [query.data]);
 
-  const { todayList, upcoming, patients, counts } = useMemo(() => {
-    const sorted = [...appointments].sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
-    const todayItems = sorted.filter((item) => item.date === today);
-    const upcomingItems = sorted.filter(
-      (item) => item.status === APPOINTMENT_STATUS.PENDING && item.date > today,
-    );
-
-    const patientMap = new Map();
-    [...appointments]
-      .sort((a, b) => sortKey(b).localeCompare(sortKey(a)))
-      .forEach((item) => {
-        const existing = patientMap.get(item.patientId);
-        if (existing) {
-          existing.visits += 1;
-        } else {
-          patientMap.set(item.patientId, {
-            id: item.patientId,
-            name: item.patientName,
-            phone: item.patientPhone,
-            lastVisit: item,
-            visits: 1,
-          });
-        }
-      });
+  const { todayList, patients, counts } = useMemo(() => {
+    const todayItems = getDoctorTodayAppointments(appointments, today);
 
     return {
       todayList: todayItems,
-      upcoming: upcomingItems,
-      patients: Array.from(patientMap.values()),
+      patients: buildDoctorPatientSummaries(appointments, visitsQuery.data ?? [], today, user.id),
       counts: {
         today: todayItems.length,
-        waiting: todayItems.filter((item) => item.status === APPOINTMENT_STATUS.PENDING).length,
+        waiting: todayItems.filter((item) => item.status === APPOINTMENT_STATUS.WAITING).length,
         completed: todayItems.filter((item) => item.status === APPOINTMENT_STATUS.COMPLETED).length,
-        upcoming: upcomingItems.length,
       },
     };
-  }, [appointments, today]);
+  }, [appointments, today, user.id, visitsQuery.data]);
 
   const [busyId, setBusyId] = useState(null);
   const [actionError, setActionError] = useState(null);
 
-  const completeVisit = async (id) => {
+  const startConsultation = async (id) => {
     setBusyId(id);
     setActionError(null);
     try {
-      await appointmentsApi.update(id, { status: APPOINTMENT_STATUS.COMPLETED });
+      await clinicWorkflow.transitionAppointmentStatus(id, APPOINTMENT_STATUS.IN_CONSULTATION);
       query.reload();
     } catch (error) {
       setActionError(error.message);
@@ -98,7 +87,11 @@ export default function DoctorTodayPage() {
       render: (row) => (
         <div className="cell-stack">
           <span className="cell-strong">{row.patientName}</span>
-          {row.patientPhone && <span className="muted">{maskPhone(row.patientPhone)}</span>}
+          {row.patientPhone && (
+            <span className="muted">
+              <bdi dir="ltr">{maskPhone(row.patientPhone)}</bdi>
+            </span>
+          )}
         </div>
       ),
     },
@@ -122,25 +115,18 @@ export default function DoctorTodayPage() {
           <Link className="btn btn--secondary" to={`/doctor/visits/${row.id}`}>
             التفاصيل
           </Link>
-          {row.status === APPOINTMENT_STATUS.PENDING && (
+          {row.status === APPOINTMENT_STATUS.WAITING && (
             <Button
               variant="primary"
               loading={busyId === row.id}
-              onClick={() => completeVisit(row.id)}
+              onClick={() => startConsultation(row.id)}
             >
-              {busyId === row.id ? 'جارٍ الحفظ…' : 'إتمام الكشف'}
+              {busyId === row.id ? 'جارٍ البدء…' : 'بدء الكشف'}
             </Button>
           )}
         </div>
       ),
     },
-  ];
-
-  const upcomingColumns = [
-    { key: 'patient', header: 'المريض', render: (row) => row.patientName },
-    { key: 'date', header: 'التاريخ', render: (row) => formatArabicDateShort(row.date) },
-    { key: 'time', header: 'الوقت', render: (row) => row.time },
-    { key: 'status', header: 'الحالة', render: (row) => <StatusBadge status={row.status} /> },
   ];
 
   return (
@@ -149,6 +135,7 @@ export default function DoctorTodayPage() {
         <Avatar
           name={user.name}
           src={doctorProfileQuery.data?.photoUrl}
+          doctorId={user.id}
           fallbackSrc="/doctor-placeholder.svg"
           size={72}
           className="doctor-dashboard-heading__avatar"
@@ -180,7 +167,6 @@ export default function DoctorTodayPage() {
             <StatCard label="مرضى اليوم" value={counts.today} tone="primary" />
             <StatCard label="في الانتظار" value={counts.waiting} tone="warning" />
             <StatCard label="تم الكشف" value={counts.completed} tone="success" />
-            <StatCard label="مواعيد قادمة" value={counts.upcoming} tone="info" />
           </div>
 
           {actionError && (
@@ -202,24 +188,8 @@ export default function DoctorTodayPage() {
                   rows={todayList}
                   getRowKey={(row) => row.id}
                   caption="مرضى اليوم"
-                  emptyMessage="لا يوجد مرضى في جدول اليوم."
+                  emptyMessage="لا توجد كشوفات اليوم"
                 />
-              </section>
-
-              <section aria-labelledby="doctor-upcoming-heading">
-                <SectionHeader id="doctor-upcoming-heading" title="المواعيد القادمة" />
-                {upcoming.length > 0 ? (
-                  <Table
-                    columns={upcomingColumns}
-                    rows={upcoming}
-                    getRowKey={(row) => row.id}
-                    caption="المواعيد القادمة"
-                  />
-                ) : (
-                  <div className="card">
-                    <EmptyState message="لا توجد مواعيد قادمة بعد اليوم." />
-                  </div>
-                )}
               </section>
             </div>
 
@@ -232,12 +202,13 @@ export default function DoctorTodayPage() {
                       <li key={patient.id}>
                         <Link
                           className="mini-list__item"
-                          to={`/doctor/visits/${patient.lastVisit.id}`}
+                          to={`/doctor/visits/${patient.lastVisitId}`}
                         >
                           <span className="cell-strong">{patient.name}</span>
                           <span className="muted">
-                            {patient.visits} زيارة · آخر زيارة{' '}
-                            {formatArabicDateShort(patient.lastVisit.date)}
+                            {patient.visits > 0
+                              ? `${patient.visits} زيارة · آخر زيارة ${formatArabicDateShort(patient.lastVisitDate)}`
+                              : 'لا توجد زيارات سابقة'}
                           </span>
                         </Link>
                       </li>
@@ -245,7 +216,7 @@ export default function DoctorTodayPage() {
                   </ul>
                 ) : (
                   <div className="card">
-                    <EmptyState message="لا يوجد مرضى مسجّلون بعد." />
+                    <EmptyState message="لا يوجد مرضى اليوم" />
                   </div>
                 )}
               </section>

@@ -1,6 +1,6 @@
 import { useAsync } from './useAsync.js';
 import { useAuth } from './useAuth.js';
-import { appointmentsApi } from '../services/mockApi.js';
+import { ACTIVE_APPOINTMENT_STATUSES, appointmentsApi } from '../services/mockApi.js';
 import { APPOINTMENT_STATUS, ROLES } from '../models/enums.js';
 import { todayISO } from '../utils/format.js';
 
@@ -22,7 +22,7 @@ export function useNotifications() {
     if (role === ROLES.PATIENT) {
       const mine = await appointmentsApi.list({ patientId: user.id });
       const upcoming = mine
-        .filter((item) => item.status === APPOINTMENT_STATUS.PENDING && item.date >= today)
+        .filter((item) => ACTIVE_APPOINTMENT_STATUSES.has(item.status) && item.date >= today)
         .sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
       const done = mine.filter((item) => item.status === APPOINTMENT_STATUS.COMPLETED);
 
@@ -47,7 +47,7 @@ export function useNotifications() {
 
     if (role === ROLES.RECEPTION) {
       const todays = await appointmentsApi.list({ date: today });
-      const waiting = todays.filter((item) => item.status === APPOINTMENT_STATUS.PENDING);
+      const waiting = todays.filter((item) => item.status === APPOINTMENT_STATUS.WAITING);
       const cancelled = todays.filter((item) => item.status === APPOINTMENT_STATUS.CANCELLED);
       const items = [];
       if (waiting.length) {
@@ -80,7 +80,7 @@ export function useNotifications() {
 
     if (role === ROLES.DOCTOR) {
       const todays = await appointmentsApi.list({ doctorId: user.id, date: today });
-      const waiting = todays.filter((item) => item.status === APPOINTMENT_STATUS.PENDING);
+      const waiting = todays.filter((item) => item.status === APPOINTMENT_STATUS.WAITING);
       const completed = todays.filter((item) => item.status === APPOINTMENT_STATUS.COMPLETED);
       const items = [];
       if (waiting.length) {

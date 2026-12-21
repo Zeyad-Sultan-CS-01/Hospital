@@ -7,6 +7,7 @@ import {
 } from '../services/authService.js';
 import { setAuthToken } from '../services/apiClient.js';
 import { getStoredProfilePhoto, saveProfilePhoto } from '../services/profilePhotoStore.js';
+import { ThemeProvider } from './ThemeContext.jsx';
 
 /**
  * @typedef {import('../models/index.js').AuthSession} AuthSession
@@ -134,5 +135,9 @@ export function AuthProvider({ children }) {
     [user, status, error, errorCode, login, register, logout, updateProfilePhoto],
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      <ThemeProvider>{children}</ThemeProvider>
+    </AuthContext.Provider>
+  );
 }

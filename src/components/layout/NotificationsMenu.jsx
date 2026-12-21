@@ -1,26 +1,71 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../../hooks/useAuth.js';
 import { useDismiss } from '../../hooks/useDismiss.js';
 import { useNotifications } from '../../hooks/useNotifications.js';
+import { storage } from '../../utils/storage.js';
 import Icon from '../ui/Icon.jsx';
+
+const NOTIFICATIONS_READ_KEY_PREFIX = 'shifaa.notifications.read.';
+
+function getReadStorageKey(userId) {
+  return `${NOTIFICATIONS_READ_KEY_PREFIX}${userId || 'guest'}`;
+}
+
+function readStoredReadIds(storageKey) {
+  try {
+    const raw = storage.get(storageKey);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function persistReadIds(storageKey, ids) {
+  try {
+    storage.set(storageKey, JSON.stringify([...ids]));
+  } catch {
+    // Ignore storage write failures; session state still updates.
+  }
+}
 
 /**
  * Top-bar notifications menu. Items are derived from the signed-in user's own
  * appointments (see useNotifications) and each one navigates to the relevant
- * page; read state is tracked for the session only.
+ * page; read state is persisted per user.
  */
 export default function NotificationsMenu() {
+  const { user } = useAuth();
+  const storageKey = getReadStorageKey(user?.id);
   const [open, setOpen] = useState(false);
-  const [readIds, setReadIds] = useState(() => new Set());
+  const [readIds, setReadIds] = useState(() => readStoredReadIds(storageKey));
   const containerRef = useRef(null);
   useDismiss({ open, onClose: () => setOpen(false), ref: containerRef });
+
+  useEffect(() => {
+    setReadIds(readStoredReadIds(storageKey));
+  }, [storageKey]);
 
   const { status, data, error, reload } = useNotifications();
   const items = data ?? [];
   const unreadCount = items.filter((item) => !readIds.has(item.id)).length;
 
-  const markAllRead = () => setReadIds(new Set(items.map((item) => item.id)));
-  const markRead = (id) => setReadIds((current) => new Set(current).add(id));
+  const markAllRead = () => {
+    const next = new Set(readIds);
+    items.forEach((item) => next.add(item.id));
+    setReadIds(next);
+    persistReadIds(storageKey, next);
+  };
+  const markRead = (id) => {
+    setReadIds((current) => {
+      const next = new Set(current);
+      next.add(id);
+      persistReadIds(storageKey, next);
+      return next;
+    });
+  };
 
   return (
     <div className="menu" ref={containerRef}>

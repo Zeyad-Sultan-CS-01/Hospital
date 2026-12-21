@@ -3,14 +3,14 @@
  * Latin numerals are forced so dates stay consistent in a technical UI.
  */
 
-const AR_DATE = new Intl.DateTimeFormat('ar-u-nu-latn', {
+const AR_DATE = new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
   weekday: 'long',
   day: 'numeric',
   month: 'long',
   year: 'numeric',
 });
 
-const AR_DATE_SHORT = new Intl.DateTimeFormat('ar-u-nu-latn', {
+const AR_DATE_SHORT = new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
   weekday: 'short',
   day: 'numeric',
   month: 'short',
